@@ -154,10 +154,9 @@ mark.win{background:var(--win-bg)}mark.lose{background:var(--lose-bg)}mark.att{b
 .autofill-toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--ink);user-select:none}
 .autofill-btn{font:500 13px var(--sans);padding:4px 11px;border-radius:4px;border:1px solid var(--win);background:var(--card);color:var(--win);cursor:pointer;white-space:nowrap}
 .autofill-btn:hover{background:var(--win);color:#fff}
-.extract-pill{display:none;margin-top:8px;padding:8px 11px;border-radius:4px;background:var(--win-bg);border:1px solid var(--line);border-left:3px solid var(--win);font-size:13px;line-height:1.6;color:var(--ink)}
-.extract-pill.show{display:block}
-.extract-tags{display:inline-flex;flex-wrap:wrap;gap:5px;margin-top:4px}
-.extract-tag{display:inline-block;padding:1px 7px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--ink)}
+.extract-pill{display:none;margin-top:6px;padding:6px 10px;border-radius:4px;background:var(--win-bg);border:1px solid var(--line);border-left:3px solid var(--win);font-size:13px;line-height:1.5;color:var(--ink)}
+.extract-pill.show{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.extract-jump{font:500 12.5px var(--sans);background:none;border:0;padding:0;color:var(--win);text-decoration:underline;cursor:pointer;white-space:nowrap}
 .auto-filled{border-color:var(--win)!important;background:linear-gradient(0deg,var(--win-bg),var(--win-bg)),var(--card)}
 @keyframes autofill-glow{0%{box-shadow:0 0 0 0 rgba(47,102,144,.45)}100%{box-shadow:0 0 0 6px rgba(47,102,144,0)}}
 .auto-flash{animation:autofill-glow .7s ease-out 1}
@@ -216,11 +215,11 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(2
     </div>
     <textarea id="text" placeholder="請描述車禍發生經過、雙方違規情形、原告傷勢與請求項目金額……輸入或貼上後將自動擷取傷勢與金額填入下方欄位（亦支援拖曳 .txt / .docx / .pdf 檔至此處）"></textarea>
     <div class="autofill-bar">
-      <label class="autofill-toggle" title="開啟後，在上方輸入或貼上案情文字時會即時自動辨識並帶入下方欄位（不會覆蓋您手動修改過的欄位）">
+      <label class="autofill-toggle" title="開啟後，在上方輸入或貼上案情文字時會即時自動辨識並直接填入下方表格欄位（不會覆蓋您手動修改過的欄位）">
         <input type="checkbox" id="auto-extract-toggle" checked>
-        <span>輸入文字時即時自動帶入欄位</span>
+        <span>輸入文字時即時自動填入下方表格</span>
       </label>
-      <button type="button" class="autofill-btn" id="btn-extract-now">✨ 立即從內文擷取填入</button>
+      <button type="button" class="autofill-btn" id="btn-extract-now">✨ 智慧擷取填入下方表格</button>
     </div>
     <div class="extract-pill" id="extract-status" aria-live="polite"></div>
     <div class="upload-msg" id="upload-msg"></div>
@@ -278,7 +277,7 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(2
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="panel-money">
       <div class="panel-title"><span>各項請求金額明細（新臺幣／元，選填）</span></div>
       <div class="form-grid-3">
         <label class="field"><span>醫療費用</span><input type="number" id="claim_medical" min="0" step="1000" placeholder="自動擷取"></label>
@@ -384,7 +383,7 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(2
   </div>
 </dialog>
 
-<script src="./engine.js?v=20261208c"></script>
+<script src="./engine.js?v=20261208d"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -736,6 +735,31 @@ function applyExtractedToForm(ex, opts={}){
   return {filled, summary};
 }
 
+function mergeExtracted(base, extra){
+  const merged=Object.assign({}, base||{});
+  if(!extra) return merged;
+  for(const [k,v] of Object.entries(extra)){
+    if(v===undefined || v===null || v==="") continue;
+    if(Array.isArray(v)){
+      if(v.length){
+        const cur=Array.isArray(merged[k])?merged[k]:[];
+        merged[k]=Array.from(new Set([...cur,...v]));
+      }
+      continue;
+    }
+    if(typeof v==="boolean"){
+      if(v || merged[k]===undefined || merged[k]===null) merged[k]=v;
+      continue;
+    }
+    if(typeof v==="number"){
+      if(v>0 || (k==="injury_level" && v===0 && !merged[k])) merged[k]=v;
+      continue;
+    }
+    merged[k]=v;
+  }
+  return merged;
+}
+
 function renderExtractStatus(res, opts={}){
   const box=$("extract-status");
   if(!box) return;
@@ -745,9 +769,14 @@ function renderExtractStatus(res, opts={}){
     box.classList.remove("show");
     return;
   }
+  if(opts.loading){
+    box.innerHTML=`<span>⏳ ${esc(opts.loading)}</span>`;
+    box.classList.add("show");
+    return;
+  }
   if(!res || !res.summary.length){
     if(opts.explicit){
-      box.innerHTML="未在內文中偵測到明確的傷勢或金額數字，您仍可直接於下方手動填寫或直接點擊「開始預測與分析」。";
+      box.innerHTML="<span>未在內文中偵測到明確的傷勢或金額，您可直接於下方表格手動填寫或點擊「開始預測與分析」。</span>";
       box.classList.add("show");
     }else{
       box.innerHTML="";
@@ -755,15 +784,17 @@ function renderExtractStatus(res, opts={}){
     }
     return;
   }
-  const tags=res.summary.slice(0,12).map(s=>`<span class="extract-tag">${esc(s)}</span>`).join("");
-  const more=res.summary.length>12?`<span class="extract-tag">…共 ${res.summary.length} 項</span>`:"";
-  box.innerHTML=`<div><b>✨ 已從內文自動帶入 ${res.summary.length} 項欄位</b>（若與實際不符可直接修改下方欄位，系統會保留您的手動修改）</div><div class="extract-tags">${tags}${more}</div>`;
+  const srcNote=opts.aiModel?`（含 AI 語意補強）`:"";
+  box.innerHTML=`<span>✨ 已直接填入下方 <b>${res.summary.length}</b> 個欄位${srcNote}（藍框為自動填入，可直接修改）</span><button type="button" class="extract-jump" id="btn-jump-money">↓ 檢視金額表格</button>`;
   box.classList.add("show");
+  const jBtn=$("btn-jump-money");
+  if(jBtn) jBtn.onclick=()=>{$("panel-money")?.scrollIntoView({behavior:"smooth",block:"center"});};
 }
 
 async function runAutoExtract(opts={}){
   const force=Boolean(opts.force);
   const explicit=Boolean(opts.explicit);
+  const useAI=Boolean(opts.useAI);
   const txt=$("text").value.trim();
   if(!txt){
     if(force) clearForm();
@@ -771,31 +802,51 @@ async function runAutoExtract(opts={}){
     renderExtractStatus(null);
     return;
   }
-  // 1. 前端即時規則擷取（0ms 零延遲）
+  // 1. 前端即時規則擷取（0ms 零延遲直接填入下方表格）
   const localEx=window.StaticVerdictEngine.extractClientFeatures(txt);
   const localRes=applyExtractedToForm(localEx, {force});
   renderExtractStatus(localRes, {explicit});
 
   // 2. 若本機 FastAPI 後端連線中，再以 Python 深度規則精準同步
+  const seq=++_extractSeq;
+  let bestEx=localEx;
   if(backendOnline){
-    const seq=++_extractSeq;
     try{
       const r=await fetch("/api/extract",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({text:txt})
       });
-      if(!r.ok || seq!==_extractSeq) return;
-      const data=await r.json();
-      if(data && data.extracted){
-        const pyRes=applyExtractedToForm(data.extracted, {force});
-        renderExtractStatus(pyRes, {explicit});
+      if(r.ok && seq===_extractSeq){
+        const data=await r.json();
+        if(data && data.extracted){
+          bestEx=mergeExtracted(localEx, data.extracted);
+          const pyRes=applyExtractedToForm(bestEx, {force});
+          renderExtractStatus(pyRes, {explicit});
+        }
       }
     }catch(_){}
   }
+
+  // 3. 使用者主動點擊「✨ 智慧擷取填入下方表格」時，若已連線雲端 GPU，再由 AI 補強口語／複合算式欄位
+  if(useAI && window.StaticVerdictEngine.extractWithCloudAI && window.StaticVerdictEngine.getCloudApiKey()){
+    const btn=$("btn-extract-now");
+    if(btn){btn.disabled=true; btn.textContent="AI 深度擷取中…";}
+    try{
+      const aiOut=await window.StaticVerdictEngine.extractWithCloudAI(txt);
+      if(seq===_extractSeq && aiOut && aiOut.extracted){
+        const combined=mergeExtracted(bestEx, aiOut.extracted);
+        const aiRes=applyExtractedToForm(combined, {force:true});
+        renderExtractStatus(aiRes, {explicit:true, aiModel:aiOut.model});
+      }
+    }catch(_){
+    }finally{
+      if(btn){btn.disabled=false; btn.textContent="✨ 智慧擷取填入下方表格";}
+    }
+  }
 }
 
-$("btn-extract-now").onclick=()=>runAutoExtract({force:true, explicit:true});
+$("btn-extract-now").onclick=()=>runAutoExtract({force:true, explicit:true, useAI:true});
 
 // 上傳文字檔並自動填表（支援 .txt / .docx / .pdf）
 async function handleUploadedFile(file){
@@ -838,7 +889,12 @@ const ta=$("text");
 ta.addEventListener("input",()=>{
   if(!$("auto-extract-toggle")?.checked) return;
   if(_extractTimer) clearTimeout(_extractTimer);
-  _extractTimer=setTimeout(()=>runAutoExtract({force:false}),420);
+  _extractTimer=setTimeout(()=>runAutoExtract({force:false}),350);
+});
+ta.addEventListener("compositionend",()=>{
+  if(!$("auto-extract-toggle")?.checked) return;
+  if(_extractTimer) clearTimeout(_extractTimer);
+  _extractTimer=setTimeout(()=>runAutoExtract({force:false}),200);
 });
 ta.addEventListener("paste",()=>{
   if(!$("auto-extract-toggle")?.checked) return;
@@ -1237,6 +1293,14 @@ async function streamLlmExplanation(payload){
 }
 
 $("go").onclick=async()=>{
+  // 若使用者剛貼上文字便立即按下預測，先同步完成表單自動填入，讓下方表格立即顯示擷取結果
+  if(_extractTimer){clearTimeout(_extractTimer); _extractTimer=null;}
+  const rawTxt=$("text").value.trim();
+  if(rawTxt && $("auto-extract-toggle")?.checked){
+    const quickEx=window.StaticVerdictEngine.extractClientFeatures(rawTxt);
+    const quickRes=applyExtractedToForm(quickEx, {force:false});
+    renderExtractStatus(quickRes, {explicit:false});
+  }
   const payload=buildPayload();
   $("err").textContent="";
   if(!payload.text){$("err").textContent="請先輸入案件事實描述（或點擊上方範例按鈕）。";return;}
