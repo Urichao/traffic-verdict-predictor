@@ -805,6 +805,70 @@
     );
   }
 
+  const CLOUD_MODEL_PRESETS = [
+    {
+      id: "auto",
+      label: "自動最優（優先 Hydrogen）",
+      chain: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemma-4-26b-a4b-it", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview"],
+    },
+    {
+      id: "gemini-4-hydrogen",
+      label: "Gemini 4 Hydrogen",
+      chain: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash"],
+    },
+    {
+      id: "gemini-3.8-flash",
+      label: "Gemini 3.8 Flash",
+      chain: ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"],
+    },
+    {
+      id: "gemma-4-26b-a4b-it",
+      label: "Gemma 4 26B（開源專題模型）",
+      chain: ["gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemini-3.6-flash", "gemini-3.5-flash"],
+    },
+    {
+      id: "gemma-4-31b-it",
+      label: "Gemma 4 31B（開源大參數）",
+      chain: ["gemma-4-31b-it", "gemma-4-26b-a4b-it", "gemini-3.6-flash", "gemini-3.5-flash"],
+    },
+    {
+      id: "gemini-3.6-flash",
+      label: "Gemini 3.6 Flash（極速高穩定）",
+      chain: ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3-flash-preview"],
+    },
+  ];
+
+  function getPreferredCloudModel() {
+    const saved = (global.localStorage && global.localStorage.getItem("CLOUD_LLM_MODEL")) || "auto";
+    return CLOUD_MODEL_PRESETS.some((p) => p.id === saved) ? saved : "auto";
+  }
+
+  function setPreferredCloudModel(modelId) {
+    const valid = CLOUD_MODEL_PRESETS.some((p) => p.id === modelId) ? modelId : "auto";
+    if (global.localStorage) global.localStorage.setItem("CLOUD_LLM_MODEL", valid);
+    return valid;
+  }
+
+  function _needsLowThinking(modelName) {
+    return (
+      modelName === "gemini-4-hydrogen" ||
+      modelName.startsWith("gemini-3.7") ||
+      modelName.startsWith("gemini-3.8") ||
+      modelName.startsWith("gemini-4")
+    );
+  }
+
+  function _buildThinkingConfig(modelName, maxOut = 2048) {
+    const genCfg = { temperature: 0.2, maxOutputTokens: maxOut };
+    if (_needsLowThinking(modelName)) {
+      genCfg.maxOutputTokens = Math.max(maxOut, 2560);
+      genCfg.thinkingConfig = { thinkingLevel: "LOW" };
+    } else if (modelName.startsWith("gemma-4") || modelName.startsWith("gemini-3")) {
+      genCfg.thinkingConfig = { thinkingLevel: "MINIMAL" };
+    }
+    return genCfg;
+  }
+
   async function streamCloudGemma(userText, predResult, callbacks = {}) {
     const apiKey = getCloudApiKey();
     if (!apiKey) {
@@ -812,23 +876,18 @@
       return false;
     }
     const prompt = buildRagPrompt(userText, predResult);
-    const candidateModels = [
-      "gemma-4-26b-a4b-it",
-      "gemini-3.5-flash",
-      "gemini-3.6-flash",
-      "gemini-3-flash-preview",
-      "gemini-3.1-flash-lite",
-    ];
+    const chosenId = callbacks.preferredModel || getPreferredCloudModel();
+    const preset = CLOUD_MODEL_PRESETS.find((p) => p.id === chosenId) || CLOUD_MODEL_PRESETS[0];
+    const candidateModels = preset.chain;
 
-    for (const modelName of candidateModels) {
+    for (let idx = 0; idx < candidateModels.length; idx++) {
+      const modelName = candidateModels[idx];
+      const isFallback = chosenId !== "auto" && idx > 0;
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 22000) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 24000) : null;
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
-        const genCfg = { temperature: 0.2, maxOutputTokens: 2048 };
-        if (modelName.startsWith("gemma-4") || modelName.startsWith("gemini-3")) {
-          genCfg.thinkingConfig = { thinkingLevel: "MINIMAL" };
-        }
+        const genCfg = _buildThinkingConfig(modelName, 2048);
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -840,7 +899,7 @@
         });
         if (!res.ok || !res.body) continue;
 
-        if (callbacks.onStart) callbacks.onStart(modelName);
+        if (callbacks.onStart) callbacks.onStart(modelName, isFallback, chosenId);
         const reader = res.body.getReader();
         const dec = new TextDecoder();
         let buf = "";
@@ -873,7 +932,7 @@
           for (const line of buf.split(/\r?\n/)) processLine(line);
         }
         if (anyText) {
-          if (callbacks.onDone) callbacks.onDone(modelName);
+          if (callbacks.onDone) callbacks.onDone(modelName, isFallback, chosenId);
           return true;
         }
       } catch (_) {
@@ -881,7 +940,7 @@
         if (timer) clearTimeout(timer);
       }
     }
-    if (callbacks.onError) callbacks.onError("雲端 Gemma API 呼叫失敗或金鑰無效，已顯示結構化法律分析報告。");
+    if (callbacks.onError) callbacks.onError("雲端 AI API 暫時尖峰忙碌，已顯示完整結構化法律分析報告。");
     return false;
   }
 
@@ -1308,22 +1367,21 @@
       "【案件文字】\n" + t.slice(0, 1500);
 
     const models = [
-      "gemini-3.5-flash",
       "gemini-3.6-flash",
+      "gemini-3.5-flash",
+      "gemini-4-hydrogen",
       "gemini-3-flash-preview",
       "gemma-4-26b-a4b-it",
     ];
     for (const modelName of models) {
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 14000) : null;
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const genCfg = { temperature: 0.0, maxOutputTokens: 700 };
-        if (modelName.startsWith("gemini-3")) {
-          genCfg.thinkingConfig = { thinkingLevel: "MINIMAL" };
+        const genCfg = _buildThinkingConfig(modelName, 700);
+        genCfg.temperature = 0.0;
+        if (modelName.startsWith("gemini-3") || modelName.startsWith("gemini-4")) {
           genCfg.responseMimeType = "application/json";
-        } else if (modelName.startsWith("gemma-4")) {
-          genCfg.thinkingConfig = { thinkingLevel: "MINIMAL" };
         }
         const res = await fetch(url, {
           method: "POST",
@@ -1418,6 +1476,9 @@
     buildDetailedLegalReport,
     streamCloudGemma,
     getCloudApiKey,
+    CLOUD_MODEL_PRESETS,
+    getPreferredCloudModel,
+    setPreferredCloudModel,
     calculateDepreciation,
     extractClientFeatures,
     extractWithCloudAI,

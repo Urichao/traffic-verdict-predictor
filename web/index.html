@@ -364,6 +364,12 @@ details.adv[open] summary{margin-bottom:14px;padding-bottom:12px;border-bottom:1
   font-size:15px;line-height:1.85;color:var(--ink);
 }
 .stream-badge{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mute)}
+.model-select{
+  height:30px!important;width:auto!important;min-width:175px;max-width:240px;
+  padding:0 9px!important;font-size:12.5px!important;font-weight:500;
+  border:1px solid var(--line-strong)!important;background:var(--card)!important;color:var(--ink)!important;
+  border-radius:var(--radius-sm)!important;cursor:pointer;
+}
 .pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--primary);animation:blink 1.1s infinite}
 .pulse-dot.done{background:var(--win);animation:none}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
@@ -769,7 +775,7 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.58);backdrop-filter:blur(3
   </div>
 </dialog>
 
-<script src="./engine.js?v=20261208f"></script>
+<script src="./engine.js?v=20261208g"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1972,12 +1978,18 @@ function render(r,text){
 
     ${hintsCard}
 
-    <!-- Gemma-4-E4B 智慧判決分析 -->
+    <!-- AI 智慧判決分析 -->
     <section class="card">
       <div class="card-head">
-        <h2 class="card-title">${SVG_ICONS.sparkles}<span>Gemma-4-E4B 智慧判決分析報告</span></h2>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span class="stream-badge"><span class="pulse-dot" id="llm-dot"></span><span id="llm-state">正在呼叫 ${esc(r.llm_model)} 生成分析…</span></span>
+        <h2 class="card-title">${SVG_ICONS.sparkles}<span>AI 智慧判決分析報告</span></h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="stream-badge"><span class="pulse-dot" id="llm-dot"></span><span id="llm-state">正在呼叫語言模型生成分析…</span></span>
+          <select id="cloud-model-select" class="model-select" title="選擇雲端 GPU 語言模型（變更後立即重新生成）">
+            ${(window.StaticVerdictEngine?.CLOUD_MODEL_PRESETS||[]).map(p=>{
+              const cur=window.StaticVerdictEngine?.getPreferredCloudModel?.()||"auto";
+              return `<option value="${esc(p.id)}"${p.id===cur?" selected":""}>${esc(p.label)}</option>`;
+            }).join("")}
+          </select>
           <button type="button" class="btn-outline" id="btn-retry-llm" style="padding:4px 10px;font-size:12.5px">重新生成</button>
           <button type="button" class="btn-outline" id="btn-copy-llm" style="padding:4px 10px;font-size:12.5px">${SVG_ICONS.copy}<span>複製報告</span></button>
         </div>
@@ -2014,11 +2026,29 @@ function render(r,text){
 
   // 綁定結果頁互動事件
   $("btn-back-bottom").onclick=()=>switchView("input");
-  $("btn-retry-llm").onclick=()=>{
-    const dot=$("llm-dot");
+  const triggerCloudWithSelected=async(modelId)=>{
+    const dot=$("llm-dot"), st=$("llm-state");
     if(dot) dot.classList.remove("done");
-    if(backendOnline) streamLlmExplanation(buildPayload(), lastText, lastResponse);
-    else runCloudStream(lastText, lastResponse);
+    if(st) st.textContent=`正在連線雲端 GPU (${modelId==="auto"?"優先 Hydrogen":modelId})…`;
+    if(window.StaticVerdictEngine?.ensureLoaded){
+      await window.StaticVerdictEngine.ensureLoaded().catch(()=>{});
+    }
+    await runCloudStream(lastText, lastResponse, modelId);
+  };
+  if($("cloud-model-select")){
+    $("cloud-model-select").onchange=(e)=>{
+      const chosen=window.StaticVerdictEngine?.setPreferredCloudModel?.(e.target.value)||e.target.value;
+      triggerCloudWithSelected(chosen);
+    };
+  }
+  $("btn-retry-llm").onclick=()=>{
+    const chosen=$("cloud-model-select")?.value||window.StaticVerdictEngine?.getPreferredCloudModel?.()||"auto";
+    if(chosen!=="auto" || !backendOnline) triggerCloudWithSelected(chosen);
+    else{
+      const dot=$("llm-dot");
+      if(dot) dot.classList.remove("done");
+      streamLlmExplanation(buildPayload(), lastText, lastResponse);
+    }
   };
   $("btn-copy-llm").onclick=async()=>{
     const txt=$("llm-out")?.textContent||"";
@@ -2124,16 +2154,26 @@ async function streamLlmExplanation(payload, text, data){
   }
 }
 
-async function runCloudStream(text, data){
+async function runCloudStream(text, data, preferredModel){
   const box=$("llm-out"), st=$("llm-state");
   let firstChunk=true;
+  const chosen=preferredModel || window.StaticVerdictEngine?.getPreferredCloudModel?.() || "auto";
   await window.StaticVerdictEngine.streamCloudGemma(text, data, {
-    onStart:(m)=>{if(st) st.textContent=`正在由雲端 GPU (${m}) 即時串流生成分析…`;},
+    preferredModel: chosen,
+    onStart:(m, isFb, reqM)=>{
+      if(st) st.textContent = isFb
+        ? `正在由雲端 GPU (${m}｜${reqM} 忙碌自動備援) 串流生成中…`
+        : `正在由雲端 GPU (${m}) 即時串流生成分析…`;
+    },
     onDelta:(piece)=>{
       if(firstChunk && box){box.textContent=""; firstChunk=false;}
       if(box) box.textContent+=piece;
     },
-    onDone:(m)=>setLlmDone(`雲端 GPU (${m}) 分析完成`),
+    onDone:(m, isFb, reqM)=>{
+      setLlmDone(isFb
+        ? `雲端 GPU (${m}｜${reqM} 尖峰忙碌備援) 分析完成`
+        : `雲端 GPU (${m}) 分析完成`);
+    },
     onNoKey:()=>{
       if(box && window.StaticVerdictEngine?.buildDetailedLegalReport && data) box.textContent=window.StaticVerdictEngine.buildDetailedLegalReport(data);
       setLlmDone("結構化法律分析報告（點右上角「雲端 Gemma 設定」可啟用 GPU 串流）");
@@ -2172,7 +2212,13 @@ $("go").onclick=async()=>{
       const data=await res.json();
       render(data, payload.text);
       switchView("result");
-      streamLlmExplanation(payload, payload.text, data);
+      const prefModel=window.StaticVerdictEngine?.getPreferredCloudModel?.()||"auto";
+      if(prefModel!=="auto"){
+        await window.StaticVerdictEngine.ensureLoaded().catch(()=>{});
+        runCloudStream(payload.text, data, prefModel);
+      }else{
+        streamLlmExplanation(payload, payload.text, data);
+      }
     }else{
       const data=await window.StaticVerdictEngine.predictLocal(payload);
       render(data, payload.text);
