@@ -28,18 +28,57 @@ from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
+import pandas as pd  # noqa: E402
 from api.depreciation import calculate_depreciation, extract_vehicle_parts_labor  # noqa: E402
+from api.insights import (  # noqa: E402
+    build_consolation_benchmark_view,
+    build_missing_hints,
+    extract_court_key_excerpt,
+    judicial_url_for_jid,
+    load_benchmarks,
+)
 from llm.client import chat, stream_chat  # noqa: E402
 from llm.prompts import ANALYZE_SYSTEM, build_rag_prompt  # noqa: E402
 from model.predict import VerdictPredictor  # noqa: E402
 from parsing.extract_rules import INJURY_LEVEL_NAMES, extract_features  # noqa: E402
-from retrieval.index import CaseRetriever  # noqa: E402
+from retrieval.index import CaseRetriever, format_case_id  # noqa: E402
 
 app = FastAPI(title="台灣民事車禍判決預測與可解釋案例分析系統")
 WEB_DIR = config.ROOT / "web"
 
 _predictor: VerdictPredictor | None = None
 _retriever: CaseRetriever | None = None
+_benchmarks: dict | None = None
+_case_store: dict[str, dict[str, Any]] | None = None
+
+
+def get_benchmarks() -> dict:
+    global _benchmarks
+    if _benchmarks is None:
+        _benchmarks = load_benchmarks()
+    return _benchmarks
+
+
+def get_case_store() -> dict[str, dict[str, Any]]:
+    """建立 JID → 判決詳情（主文、案情摘要、法院判斷重點）之快取索引供單案詳情查詢。"""
+    global _case_store
+    if _case_store is not None:
+        return _case_store
+    store: dict[str, dict[str, Any]] = {}
+    if config.CASES_PATH.exists():
+        cols = [
+            "jid", "date", "title", "outcome", "claim_amount", "awarded_amount",
+            "award_ratio", "plaintiff_fault", "awarded_consolation",
+            "injury_level", "injury_terms", "main_text", "facts_text", "court_text",
+        ]
+        df = pd.read_parquet(config.CASES_PATH)
+        avail = [c for c in cols if c in df.columns]
+        for row in df[avail].to_dict("records"):
+            jid = str(row.get("jid") or "")
+            if jid:
+                store[jid] = row
+    _case_store = store
+    return _case_store
 
 
 def get_predictor() -> VerdictPredictor:
@@ -121,13 +160,18 @@ class SentenceWeight(BaseModel):
 
 
 class SimilarCase(BaseModel):
+    jid: str = ""
     case_id: str
+    judicial_url: str = ""
     similarity: float
     verdict: str
     claim_amount: int = 0
     awarded_amount: int = 0
+    awarded_consolation: int = 0
     plaintiff_fault: float = 0.0
     summary: str
+    main_excerpt: str = ""
+    court_excerpt: str = ""
 
 
 class PredictResponse(BaseModel):
@@ -140,6 +184,8 @@ class PredictResponse(BaseModel):
     predicted_consolation: int
     extracted: dict
     depreciation: dict | None = None
+    consolation_benchmark: dict | None = None
+    missing_hints: list[dict] = Field(default_factory=list)
     insurance_deduction: int = 0
     net_award_after_insurance: int = 0
     reason: str
@@ -388,6 +434,8 @@ def predict(req: PredictRequest):
         "hospital_days": st.get("hospital_days", 0),
         "surgery": bool(st.get("surgery")),
         "disability": bool(st.get("disability")),
+        "has_criminal": bool(st.get("has_criminal")),
+        "has_appraisal": bool(st.get("has_appraisal")),
         "claim_amount": int(st.get("claim_amount") or 0),
         "claim_medical": int(st.get("claim_medical") or 0),
         "claim_future_medical": int(st.get("claim_future_medical") or 0),
@@ -418,6 +466,14 @@ def predict(req: PredictRequest):
         ),
     }
 
+    benchmark_view = build_consolation_benchmark_view(
+        injury_level=int(extracted_view["injury_level"]),
+        predicted_consolation=int(pred["predicted_consolation"]),
+        claim_consolation=int(extracted_view["claim_consolation"]),
+        benchmarks=get_benchmarks(),
+    )
+    missing_hints = build_missing_hints(req.text, extracted_view, req.model_dump())
+
     ms = int((time.perf_counter() - t0) * 1000)
     return PredictResponse(
         label=pred["label"],
@@ -429,6 +485,8 @@ def predict(req: PredictRequest):
         predicted_consolation=pred["predicted_consolation"],
         extracted=extracted_view,
         depreciation=depreciation,
+        consolation_benchmark=benchmark_view,
+        missing_hints=missing_hints,
         insurance_deduction=ins_deduct,
         net_award_after_insurance=net_award,
         reason=reason,
@@ -469,12 +527,53 @@ def explain_stream(req: PredictRequest):
     return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
+@app.get("/api/case/{jid:path}")
+def get_case_detail(jid: str):
+    """查詢單筆歷史真實判決之主文原文、案情事實摘要、法院判斷重點與司法院直達連結。"""
+    row = get_case_store().get(jid)
+    if row is None:
+        # 若環境無完整 cases.parquet，退回從檢索索引查詢精簡欄位
+        r_cases = get_retriever().cases
+        matched = r_cases[r_cases["jid"] == jid]
+        if matched.empty:
+            raise HTTPException(status_code=404, detail=f"查無案號 {jid} 之歷史判決資料")
+        row = matched.iloc[0].to_dict()
+
+    lv = int(row.get("injury_level") or 0)
+    fault = row.get("plaintiff_fault")
+    consol = row.get("awarded_consolation")
+    main_text = str(row.get("main_text") or "").strip()
+    facts_text = str(row.get("facts_text") or "").strip()
+    court_text = str(row.get("court_text") or row.get("court_excerpt") or "").strip()
+
+    return {
+        "jid": jid,
+        "case_id": format_case_id(row),
+        "date": str(row.get("date") or ""),
+        "title": str(row.get("title") or "損害賠償(交通)"),
+        "verdict": str(row.get("outcome") or ""),
+        "injury_level": lv,
+        "injury_level_name": INJURY_LEVEL_NAMES.get(lv, ""),
+        "injury_terms": str(row.get("injury_terms") or ""),
+        "claim_amount": int(row.get("claim_amount") or 0),
+        "awarded_amount": int(row.get("awarded_amount") or 0),
+        "plaintiff_fault": float(fault) if pd.notna(fault) else 0.0,
+        "awarded_consolation": int(consol) if pd.notna(consol) and float(consol) > 0 else 0,
+        "main_text": main_text or "（本案索引未收錄完整主文，請點擊下方按鈕前往司法院系統查閱原文）",
+        "facts_excerpt": (facts_text[:900] + "…") if len(facts_text) > 900 else facts_text,
+        "court_excerpt": extract_court_key_excerpt(court_text, max_len=900) if court_text else "",
+        "judicial_url": judicial_url_for_jid(jid),
+    }
+
+
 @app.post("/api/reload")
 def reload_models():
     """熱更新：當匯入新判決並重訓模型與索引後，不需重啟伺服器即可重新載入。"""
-    global _predictor, _retriever
+    global _predictor, _retriever, _benchmarks, _case_store
     _predictor = VerdictPredictor()
     _retriever = CaseRetriever()
+    _benchmarks = load_benchmarks()
+    _case_store = None
     return {
         "reloaded": True,
         "indexed_cases": len(_retriever.cases),

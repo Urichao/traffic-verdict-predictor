@@ -21,6 +21,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
+from api.insights import compute_consolation_benchmarks  # noqa: E402
 from model.features import (  # noqa: E402
     EDUCATION_LEVELS, FEATURE_META, OCCUPATION_LEVELS, EXTRA_NUMERIC_FEATURES,
 )
@@ -89,6 +90,8 @@ def export_all(cloud_key: str = "") -> None:
     raw_key = (cloud_key or os.getenv("GEMINI_API_KEY", "")).strip()
     key_b64 = base64.b64encode(raw_key.encode("utf-8")).decode("ascii") if raw_key else prev_b64
 
+    benchmarks = compute_consolation_benchmarks()
+
     model_json = {
         "metrics": metrics,
         "classes": list(clf.classes_),
@@ -97,6 +100,7 @@ def export_all(cloud_key: str = "") -> None:
         "education_levels": EDUCATION_LEVELS,
         "occupation_levels": OCCUPATION_LEVELS,
         "consolation_target_transform": bundle.get("consolation_target_transform", "identity"),
+        "consolation_benchmarks": benchmarks,
         "injury_level_names": {str(k): v for k, v in INJURY_LEVEL_NAMES.items()},
         "feature_meta": {k: [v[0], list(v[1])] for k, v in FEATURE_META.items()},
         "clf_trees": _dump_booster(clf),
@@ -109,7 +113,7 @@ def export_all(cloud_key: str = "") -> None:
 
     model_path.write_text(json.dumps(model_json, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
-    # 匯出 12,174 筆真實案例精簡檢索庫
+    # 匯出 12,174 筆真實案例精簡檢索庫（附 JID、核定慰撫金與精簡主文供雲端彈窗檢視）
     cases_df = idx_data["cases"]
     outcome_map = {"原告勝訴": 0, "部分勝訴": 1, "原告敗訴": 2}
     compact_cases = []
@@ -122,7 +126,11 @@ def export_all(cloud_key: str = "") -> None:
         lv = int(row.get("injury_level") or 0)
         terms = str(row.get("injury_terms") or "")
         summary = summarize_case(row)
-        compact_cases.append([cid, out_code, claim, award, fault, lv, terms, summary])
+        jid = str(row.get("jid") or "")
+        consol_raw = row.get("awarded_consolation")
+        consol = int(consol_raw) if consol_raw is not None and not np.isnan(consol_raw) and float(consol_raw) > 0 else 0
+        main_ex = str(row.get("main_text") or "")[:160]
+        compact_cases.append([cid, out_code, claim, award, fault, lv, terms, summary, jid, consol, main_ex])
 
     cases_path = WEB_DIR / "cases_bundle.json"
     cases_path.write_text(json.dumps(compact_cases, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

@@ -19,6 +19,7 @@ from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
+from api.insights import extract_court_key_excerpt, judicial_url_for_jid  # noqa: E402
 from model.features import cut_text, merge_user_case  # noqa: E402
 from parsing.extract_rules import INJURY_LEVEL_NAMES, LABELS, VEHICLE_KW, VIOLATION_KW  # noqa: E402
 
@@ -89,22 +90,28 @@ class CaseRetriever:
         out = []
         for idx in idxs:
             row = self.cases.iloc[int(idx)]
+            jid = str(row["jid"])
+            consol = row.get("awarded_consolation")
             out.append({
-                "jid": str(row["jid"]),
+                "jid": jid,
                 "case_id": format_case_id(row),
+                "judicial_url": judicial_url_for_jid(jid),
                 "similarity": round(float(min(0.99, max(0.35, score[idx]))), 2),
                 "verdict": str(row["outcome"]),
                 "claim_amount": int(row.get("claim_amount") or 0),
                 "awarded_amount": int(row.get("awarded_amount") or 0),
+                "awarded_consolation": int(consol) if pd.notna(consol) and float(consol) > 0 else 0,
                 "plaintiff_fault": float(row["plaintiff_fault"]) if pd.notna(row.get("plaintiff_fault")) else 0.0,
                 "summary": summarize_case(row),
+                "main_excerpt": str(row.get("main_text") or "")[:260],
+                "court_excerpt": str(row.get("court_excerpt") or "")[:340],
             })
         return out
 
 
 def build_index(cases_path: Path = config.CASES_PATH, out_path: Path = INDEX_PATH):
     df = pd.read_parquet(cases_path)
-    # 兼容簡化測試資料表之欄位名稱，同時完整保留標準 cases.parquet 欄位
+    # 兼容外部簡化測試資料表之欄位名稱，同時完整保留標準 cases.parquet 欄位
     col_aliases = {
         "jid": "case_id",
         "outcome": "judgment_result",
@@ -138,6 +145,16 @@ def build_index(cases_path: Path = config.CASES_PATH, out_path: Path = INDEX_PAT
     ]
     cases_df = df[keep_cols].copy()
     cases_df["facts_text"] = cases_df["facts_text"].fillna("").astype(str).str.slice(0, 160)
+    if "main_text" in df.columns:
+        cases_df["main_text"] = df["main_text"].fillna("").astype(str).str.slice(0, 260)
+    else:
+        cases_df["main_text"] = ""
+    if "court_text" in df.columns:
+        cases_df["court_excerpt"] = [
+            extract_court_key_excerpt(str(t or ""), max_len=340) for t in df["court_text"]
+        ]
+    else:
+        cases_df["court_excerpt"] = ""
     joblib.dump(
         {"tfidf": tfidf, "tfidf_mat": tfidf_mat, "scaler": scaler, "struct_mat": struct_mat, "cases": cases_df},
         out_path,
