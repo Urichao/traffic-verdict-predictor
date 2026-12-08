@@ -45,7 +45,12 @@ def format_case_id(row: pd.Series | dict) -> str:
 
 
 def summarize_case(row: pd.Series | dict) -> str:
-    lv = INJURY_LEVEL_NAMES.get(int(row.get("injury_level") or 0), "車禍傷害")
+    raw_level = row.get("injury_level", 0)
+    try:
+        level = int(raw_level) if pd.notna(raw_level) else 0
+        lv = INJURY_LEVEL_NAMES.get(level, "車禍傷害")
+    except (ValueError, TypeError):
+        lv = str(raw_level)
     terms = row.get("injury_terms") or ""
     inj = f"{lv}（{terms}）" if terms else lv
     claim = int(row.get("claim_amount") or 0)
@@ -99,7 +104,23 @@ class CaseRetriever:
 
 def build_index(cases_path: Path = config.CASES_PATH, out_path: Path = INDEX_PATH):
     df = pd.read_parquet(cases_path)
-    df = df[df["first_instance"] & df["outcome"].isin(LABELS)].reset_index(drop=True)
+    # 兼容簡化測試資料表之欄位名稱，同時完整保留標準 cases.parquet 欄位
+    col_aliases = {
+        "jid": "case_id",
+        "outcome": "judgment_result",
+        "claim_amount": "claimed_amount",
+        "facts_text": "accident_description",
+    }
+    for std_col, alt_col in col_aliases.items():
+        if std_col not in df.columns and alt_col in df.columns:
+            df[std_col] = df[alt_col]
+    for col in (*STRUCT_COLS, "plaintiff_fault", "awarded_consolation"):
+        if col not in df.columns:
+            df[col] = 0
+    if "first_instance" in df.columns:
+        df = df[df["first_instance"] & df["outcome"].isin(LABELS)].reset_index(drop=True)
+    else:
+        df = df[df["outcome"].isin(LABELS)].reset_index(drop=True)
     corpus = [cut_text(t) for t in df["facts_text"].fillna("")]
     tfidf = TfidfVectorizer(max_features=4000, ngram_range=(1, 2))
     tfidf_mat = tfidf.fit_transform(corpus)
