@@ -812,7 +812,13 @@
       return false;
     }
     const prompt = buildRagPrompt(userText, predResult);
-    const candidateModels = ["gemma-4-26b-a4b-it", "gemini-3.1-flash-lite", "gemini-3-flash-preview"];
+    const candidateModels = [
+      "gemma-4-26b-a4b-it",
+      "gemini-3.5-flash",
+      "gemini-3.6-flash",
+      "gemini-3-flash-preview",
+      "gemini-3.1-flash-lite",
+    ];
 
     for (const modelName of candidateModels) {
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -1301,7 +1307,12 @@
       "規則：injury_level 0=無傷僅財損,1=輕傷擦挫傷,2=骨折/脫臼/韌帶撕裂/腦震盪,3=重傷顱內出血,4=死亡；若寫看護30天每天2000請直接算出60000；若未寫總額但有明細可加總為claim_amount。\n\n" +
       "【案件文字】\n" + t.slice(0, 1500);
 
-    const models = ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemma-4-26b-a4b-it"];
+    const models = [
+      "gemini-3.5-flash",
+      "gemini-3.6-flash",
+      "gemini-3-flash-preview",
+      "gemma-4-26b-a4b-it",
+    ];
     for (const modelName of models) {
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;

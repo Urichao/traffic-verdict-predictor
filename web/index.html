@@ -769,7 +769,7 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.58);backdrop-filter:blur(3
   </div>
 </dialog>
 
-<script src="./engine.js?v=20261208e"></script>
+<script src="./engine.js?v=20261208f"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1978,6 +1978,7 @@ function render(r,text){
         <h2 class="card-title">${SVG_ICONS.sparkles}<span>Gemma-4-E4B 智慧判決分析報告</span></h2>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <span class="stream-badge"><span class="pulse-dot" id="llm-dot"></span><span id="llm-state">正在呼叫 ${esc(r.llm_model)} 生成分析…</span></span>
+          <button type="button" class="btn-outline" id="btn-retry-llm" style="padding:4px 10px;font-size:12.5px">重新生成</button>
           <button type="button" class="btn-outline" id="btn-copy-llm" style="padding:4px 10px;font-size:12.5px">${SVG_ICONS.copy}<span>複製報告</span></button>
         </div>
       </div>
@@ -2013,6 +2014,12 @@ function render(r,text){
 
   // 綁定結果頁互動事件
   $("btn-back-bottom").onclick=()=>switchView("input");
+  $("btn-retry-llm").onclick=()=>{
+    const dot=$("llm-dot");
+    if(dot) dot.classList.remove("done");
+    if(backendOnline) streamLlmExplanation(buildPayload(), lastText, lastResponse);
+    else runCloudStream(lastText, lastResponse);
+  };
   $("btn-copy-llm").onclick=async()=>{
     const txt=$("llm-out")?.textContent||"";
     if(!txt) return;
@@ -2127,8 +2134,14 @@ async function runCloudStream(text, data){
       if(box) box.textContent+=piece;
     },
     onDone:(m)=>setLlmDone(`雲端 GPU (${m}) 分析完成`),
-    onNoKey:()=>setLlmDone("雲端結構化法律分析報告（點右上角「雲端 Gemma 設定」可啟用 GPU 串流）"),
-    onError:(msg)=>setLlmDone(msg)
+    onNoKey:()=>{
+      if(box && window.StaticVerdictEngine?.buildDetailedLegalReport && data) box.textContent=window.StaticVerdictEngine.buildDetailedLegalReport(data);
+      setLlmDone("結構化法律分析報告（點右上角「雲端 Gemma 設定」可啟用 GPU 串流）");
+    },
+    onError:(msg)=>{
+      if(box && window.StaticVerdictEngine?.buildDetailedLegalReport && data) box.textContent=window.StaticVerdictEngine.buildDetailedLegalReport(data);
+      setLlmDone(msg);
+    }
   });
 }
 
