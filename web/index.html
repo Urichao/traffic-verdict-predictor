@@ -375,11 +375,33 @@ details.adv[open] summary{margin-bottom:14px;padding-bottom:12px;border-bottom:1
 .seg-btn.active{background:var(--card);color:var(--ink);box-shadow:var(--shadow-sm)}
 .marked{
   background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius-sm);
-  padding:14px 16px;white-space:pre-wrap;line-height:1.95;font-size:14.5px;
+  padding:14px 16px;white-space:pre-wrap;line-height:2;font-size:14.5px;
 }
-mark{color:inherit;padding:1px 5px;border-radius:4px;font-weight:500}
+mark{color:inherit;padding:1px 6px;border-radius:4px;font-weight:600}
+mark.xai-mark{cursor:help;border-bottom:1.5px dotted currentColor;transition:filter .15s,transform .15s}
+mark.xai-mark:hover,mark.xai-mark:focus{filter:brightness(1.08);outline:none;box-shadow:0 0 0 2px var(--primary-ring)}
 mark.win{background:var(--win-bg);color:var(--win)}
+mark.part{background:var(--part-bg);color:var(--part)}
 mark.lose{background:var(--lose-bg);color:var(--lose)}
+.xai-legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:10px;font-size:12.5px;color:var(--mute)}
+.xai-legend span{display:inline-flex;align-items:center;gap:6px}
+.xai-swatch{width:11px;height:11px;border-radius:3px;display:inline-block}
+.xai-swatch.win{background:var(--win-bg);border:1.5px solid var(--win)}
+.xai-swatch.part{background:var(--part-bg);border:1.5px solid var(--part)}
+.xai-swatch.lose{background:var(--lose-bg);border:1.5px solid var(--lose)}
+.xai-tooltip{
+  position:fixed;z-index:999;max-width:320px;padding:10px 12px;border-radius:8px;
+  background:var(--card);color:var(--ink);border:1px solid var(--line-strong);
+  box-shadow:var(--shadow-md);font-size:12.5px;line-height:1.55;pointer-events:none;
+  opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s;
+}
+.xai-tooltip.show{opacity:1;transform:translateY(0)}
+.xai-tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;font-weight:700;font-size:13px}
+.xai-tip-badge{padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.xai-tip-badge.win{background:var(--win-bg);color:var(--win)}
+.xai-tip-badge.part{background:var(--part-bg);color:var(--part)}
+.xai-tip-badge.lose{background:var(--lose-bg);color:var(--lose)}
+.xai-tip-body{color:var(--ink-soft)}
 
 /* 相似歷史判決清單 */
 .case-list{display:flex;flex-direction:column;gap:10px}
@@ -801,6 +823,7 @@ $("btn-theme").onclick=()=>{
 /* ==================== 同網址兩階段視圖切換（支援返回鍵與歷史紀錄） ==================== */
 let currentView="input";
 function switchView(view, pushHist=true){
+  if(typeof hideXaiTooltip==="function") hideXaiTooltip();
   const isRes = view==="result" && Boolean(lastResponse);
   currentView = isRes ? "result" : "input";
   $("view-input").hidden = isRes;
@@ -1513,25 +1536,35 @@ function mountResultCharts(r){
     _charts.push(ch);
     const ordered=[...r.factors].reverse();
     const names=ordered.map(f=>f.name||f.term);
-    const values=ordered.map(f=>({
-      value:Number(((f.effect>0?1:-1)*f.weight).toFixed(2)),
-      term:f.term,
-      itemStyle:{
-        color:f.effect>0?cWin:cLose,
-        borderRadius:f.effect>0?[0,5,5,0]:[5,0,0,5]
-      }
-    }));
+    const values=ordered.map(f=>{
+      const tone=classifyFactorTone(f);
+      const col=tone==="win"?cWin:(tone==="part"?cPart:cLose);
+      return {
+        value:Number(((f.effect>0?1:-1)*f.weight).toFixed(2)),
+        term:f.term,
+        feature:f.feature,
+        tone,
+        explain:explainFactor(f),
+        itemStyle:{
+          color:col,
+          borderRadius:f.effect>0?[0,5,5,0]:[5,0,0,5]
+        }
+      };
+    });
     ch.setOption({
       backgroundColor:"transparent",
       grid:{left:8,right:24,top:18,bottom:26,containLabel:true},
       tooltip:{
         trigger:"axis",axisPointer:{type:"shadow"},
         backgroundColor:cCard,borderColor:cLine,textStyle:{color:cInk,fontSize:13},
+        extraCssText:"max-width:300px;white-space:normal;",
         formatter:(arr)=>{
           const it=arr[0];
           const v=it.data.value;
-          const dir=v>=0?"有利原告（提高判賠）":"不利原告（酌減／過失相抵）";
-          return `<b>${esc(it.name)}</b><br>對應原文詞：${esc(it.data.term)}<br>影響方向：${dir}<br>相對貢獻權重：<b>${v>=0?"+":""}${v.toFixed(2)}</b>`;
+          const dir=it.data.tone==="win"?"有利原告（拉高判賠比例）":(it.data.tone==="part"?"金額酌減／折舊敏感項（拉低判賠比例）":"實質不利抗辯／法定扣減");
+          return `<b>${esc(it.name)}</b>（${v>=0?"+":""}${v.toFixed(2)}）<br>`
+            +`<span style="color:${cMute}">原文詞條：${esc(it.data.term)}｜${dir}</span><br>`
+            +`<div style="margin-top:4px">${esc(it.data.explain)}</div>`;
         }
       },
       xAxis:{
@@ -1561,13 +1594,138 @@ window.addEventListener("resize",()=>{
 
 /* ==================== 結果頁渲染、原文標註與彈窗 ==================== */
 const VCLS={"原告勝訴":"win","部分勝訴":"part","原告敗訴":"lose"};
+const ADVERSE_DEFENSE_FEATURES=new Set([
+  "claims_contributory","settled_or_no_fault","insurance_paid","insurance_deduction",
+  "v_speeding","v_inattention","v_no_helmet"
+]);
+
+function classifyFactorTone(f){
+  if(!f) return "part";
+  if(f.effect>0) return "win";
+  return ADVERSE_DEFENSE_FEATURES.has(f.feature) ? "lose" : "part";
+}
+
+function explainFactor(f){
+  const feat=f?.feature||"";
+  const pos=Boolean(f && f.effect>0);
+  const map={
+    claim_amount: pos
+      ? "請求總金額落於實務合理區間，法院判准占請求比相對穩定。"
+      : "請求總金額較高時，實務上法院酌減空間較大，容易拉低「判賠占請求比」。",
+    claim_consolation: pos
+      ? "精神慰撫金請求貼近同類傷勢實務行情，核准比例相對較高。"
+      : "實務上精神慰撫金常依雙方資力與傷勢行情遭法官酌減，開價偏高會拉低判賠比例。",
+    claims_contributory: "被告抗辯原告與有過失（民法第 217 條），若成立將依過失比例折減總判賠金額。",
+    settled_or_no_fault: "若雙方已達成和解或欠缺肇事因果關係，請求極可能遭駁回或大幅扣減。",
+    insurance_paid: "依強制險法第 32 條，已領取之強制險理賠金依法應自總判賠金額中扣除。",
+    insurance_deduction: "已領保險理賠金額依法自判賠總額扣除，降低被告實付比例。",
+    claim_medical: pos
+      ? "醫療費用多具醫院收據與診斷書佐證，為實務核准率最高的實支實付項目，可拉高判賠比例。"
+      : "醫療金額偏高或含非必要自費項目時，法院可能審酌必要性而部分核減。",
+    injury_level: pos
+      ? "客觀傷勢程度明確，各項損害請求獲法院核准之比例相對較高。"
+      : "傷勢程度較輕時，高價求償較容易遭法院酌減。",
+    hospital_days: "住院天數為客觀傷勢與照護需求的重要依據，有助提升法院核准比例。",
+    surgery: "接受手術／內固定治療代表傷勢顯著，有助支持醫療、看護與慰撫金請求。",
+    has_criminal: "具刑事過失傷害有罪判決，過失侵權事實明確，大幅提升勝訴與核准率。",
+    has_appraisal: "具車鑑會肇事鑑定意見，有助釐清被告肇事責任並支撐求償比例。",
+    defendant_absent: "被告未於言詞辯論期日到場爭執（一造辯論），原告主張較易獲高比例判准。",
+    claim_vehicle_labor: pos
+      ? "修車工資／烤漆依法不予折舊，單據齊全時有助提高核准額。"
+      : "工資本身雖不折舊，但實務上列舉車損明細之爭議案件常伴隨零件折舊與爭執，使整體判賠比例略低。",
+    claim_vehicle_parts: "更換新零件依實務須按車齡扣除折舊（汽車 5 年／機車 3 年），易拉低車損核准比例。",
+    claim_vehicle: "車輛修復費用中之零件常須扣除折舊，實務核准金額往往低於原請求額。",
+    vehicle_age_years: "車齡愈高，車輛零件折舊扣除幅度愈大（最高扣至殘值 10%）。",
+    claim_vehicle_depreciated: "依固定資產耐用年數表折舊試算結果，會直接影響財產損害核准比例。",
+    claim_care: pos
+      ? "具醫囑照護需求佐證之看護費用，有助支撐總判賠金額。"
+      : "看護天數與日薪標準常受法院依診斷書審查，請求偏高時易遭酌減。",
+    claim_work_loss: pos
+      ? "具明確薪資與休養期間佐證之工作損失，有助提高核准金額。"
+      : "不能工作損失須提出薪資證明與醫囑休養月數，舉證不足時容易遭法院核減。",
+    claim_future_medical: "將來醫療／復健費用須具醫師評估必要性，未實際支出前較易遭核減。",
+    claim_labor_loss: "勞動能力減損通常須仰賴醫院鑑定比例與霍夫曼係數折算，審查較嚴格。",
+    v_red_light: "被告闖紅燈屬重大違規，有助明確歸責並提高判賠比例。",
+    v_drunk: "被告酒後駕車違規情節重大，實務上有利於提高勝訴率與慰撫金量定。",
+    v_no_yield: "被告未依規定禮讓直行車／幹線道車，有助確立主要肇事責任。",
+    v_speeding: "涉超速行駛情節，若歸責於原告端將引發過失相抵扣減。",
+    v_no_helmet: "未配戴安全帽易使傷勢擴大，實務上常構成原告與有過失事由。"
+  };
+  if(map[feat]) return map[feat];
+  return pos
+    ? "在 12,174 筆真實判決模型統計中，此條件使本案預估判賠比例上升。"
+    : "在 12,174 筆真實判決模型統計中，此條件使本案預估判賠占請求比例下降（較易酌減）。";
+}
+
+let _xaiTipEl=null;
+function ensureXaiTooltip(){
+  if(!_xaiTipEl){
+    _xaiTipEl=document.createElement("div");
+    _xaiTipEl.className="xai-tooltip";
+    _xaiTipEl.setAttribute("role","tooltip");
+    document.body.appendChild(_xaiTipEl);
+  }
+  return _xaiTipEl;
+}
+function showXaiTooltip(markEl){
+  const tip=ensureXaiTooltip();
+  const title=markEl.dataset.tipTitle||"";
+  const badge=markEl.dataset.tipBadge||"";
+  const tone=markEl.dataset.tipTone||"part";
+  const body=markEl.dataset.tipBody||"";
+  tip.innerHTML=`<div class="xai-tip-head"><span>${esc(title)}</span><span class="xai-tip-badge ${esc(tone)}">${esc(badge)}</span></div><div class="xai-tip-body">${esc(body)}</div>`;
+  tip.classList.add("show");
+  const rect=markEl.getBoundingClientRect();
+  const tw=tip.offsetWidth||280, th=tip.offsetHeight||72;
+  let left=rect.left+(rect.width-tw)/2;
+  left=Math.max(12, Math.min(window.innerWidth-tw-12, left));
+  let top=rect.top-th-10;
+  if(top<12) top=rect.bottom+10;
+  tip.style.left=left+"px";
+  tip.style.top=top+"px";
+}
+function hideXaiTooltip(){
+  if(_xaiTipEl) _xaiTipEl.classList.remove("show");
+}
+
+function bindMarkTooltips(container){
+  if(!container) return;
+  container.querySelectorAll("mark.xai-mark").forEach(m=>{
+    m.addEventListener("mouseenter",()=>showXaiTooltip(m));
+    m.addEventListener("mouseleave",hideXaiTooltip);
+    m.addEventListener("focus",()=>showXaiTooltip(m));
+    m.addEventListener("blur",hideXaiTooltip);
+  });
+}
+
+const KEYWORD_LEGEND_HTML=`
+  <div class="xai-legend">
+    <span><i class="xai-swatch win"></i>綠底：有利事實／高核准率佐證</span>
+    <span><i class="xai-swatch part"></i>琥珀底：金額酌減／折舊敏感項（拉低判賠比例）</span>
+    <span><i class="xai-swatch lose"></i>紅底：不利抗辯／法定扣減（過失相抵、和解、保險扣除）</span>
+    <span style="color:var(--primary)">（滑鼠移至或點擊標註詞條可檢視 TreeSHAP 原因）</span>
+  </div>`;
 
 function highlightKeywords(text,fs){
   const valid=(fs||[]).filter(f=>f.term && text.includes(f.term));
   if(!valid.length) return esc(text);
-  const map=Object.fromEntries(valid.map(f=>[f.term,f.effect]));
-  const re=new RegExp("("+valid.map(f=>f.term.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")","g");
-  return text.split(re).map((p,i)=>i%2&&p in map?`<mark class="${map[p]>0?"win":"lose"}">${esc(p)}</mark>`:esc(p)).join("");
+  const byTerm=new Map();
+  for(const f of valid){
+    if(!byTerm.has(f.term)) byTerm.set(f.term, f);
+  }
+  const re=new RegExp("("+[...byTerm.keys()].sort((a,b)=>b.length-a.length).map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")","g");
+  return text.split(re).map((p,i)=>{
+    if(i%2 && byTerm.has(p)){
+      const f=byTerm.get(p);
+      const tone=classifyFactorTone(f);
+      const sign=f.effect>0?"+":"−";
+      const badge=`${tone==="win"?"有利":(tone==="part"?"酌減敏感":"不利扣減")} ${sign}${Number(f.weight||0).toFixed(2)}`;
+      const reason=explainFactor(f);
+      const title=f.name||f.term;
+      return `<mark class="xai-mark ${tone}" tabindex="0" data-tip-title="${esc(title)}" data-tip-badge="${esc(badge)}" data-tip-tone="${tone}" data-tip-body="${esc(reason)}" title="${esc(title)}（${esc(badge)}）：${esc(reason)}">${esc(p)}</mark>`;
+    }
+    return esc(p);
+  }).join("");
 }
 
 function renderAttentionSentences(sents){
@@ -1673,14 +1831,14 @@ function render(r,text){
 
   // SHAP 卡片（ECharts 容器＋無 ECharts 時回退）
   const fallbackShap=(r.factors||[]).map(f=>{
-    const w=f.weight*50, pos=f.effect>0;
-    return `<div class="feat-row"><span>${esc(f.name||f.term)}</span><div class="feat-track"><i style="${pos?"left:50%":"right:50%"};width:${w}%;background:var(--${pos?"win":"lose"})"></i></div><code class="tnum">${pos?"+":"−"}${f.weight.toFixed(2)}</code></div>`;
+    const w=f.weight*50, pos=f.effect>0, tone=classifyFactorTone(f);
+    return `<div class="feat-row"><span>${esc(f.name||f.term)}</span><div class="feat-track"><i style="${pos?"left:50%":"right:50%"};width:${w}%;background:var(--${tone})"></i></div><code class="tnum">${pos?"+":"−"}${f.weight.toFixed(2)}</code></div>`;
   }).join("");
   const shapCard=`
     <section class="card">
       <div class="card-head">
         <h2 class="card-title">${SVG_ICONS.sliders}<span>影響因素（TreeSHAP 可解釋分析）</span></h2>
-        <span class="card-sub">左紅：酌減／過失相抵｜右綠：有利原告</span>
+        <span class="card-sub">左紅：不利抗辯／扣減｜左琥珀：金額酌減敏感｜右綠：有利原告</span>
       </div>
       ${r.factors&&r.factors.length
         ? `<div id="chart-shap" class="chart-box-tall">${typeof window.echarts==="undefined"?fallbackShap:""}</div>`
@@ -1824,7 +1982,7 @@ function render(r,text){
         </div>
       </div>
       <div class="marked" id="marked-box">${highlightKeywords(text,r.factors)}</div>
-      <p class="note" id="marked-note">綠底代表有利原告之事實關鍵詞，紅底代表不利原告（過失相抵／酌減）之關鍵詞。</p>
+      <div id="marked-note">${KEYWORD_LEGEND_HTML}</div>
     </section>
 
     <!-- 相似歷史判決 Top 5 -->
@@ -1852,15 +2010,18 @@ function render(r,text){
       setTimeout(()=>{$("btn-copy-llm").innerHTML=`${SVG_ICONS.copy}<span>複製報告</span>`;},1500);
     }catch(_){}
   };
+  bindMarkTooltips($("marked-box"));
   $("tab-kw").onclick=()=>{
     $("tab-kw").classList.add("active"); $("tab-att").classList.remove("active");
     $("marked-box").innerHTML=highlightKeywords(lastText,lastResponse.factors);
-    $("marked-note").textContent="綠底代表有利原告之事實關鍵詞，紅底代表不利原告（過失相抵／酌減）之關鍵詞。";
+    bindMarkTooltips($("marked-box"));
+    $("marked-note").innerHTML=KEYWORD_LEGEND_HTML;
   };
   $("tab-att").onclick=()=>{
+    hideXaiTooltip();
     $("tab-att").classList.add("active"); $("tab-kw").classList.remove("active");
     $("marked-box").innerHTML=renderAttentionSentences(lastResponse.sentence_scores);
-    $("marked-note").textContent="參考 JudgmentPrediction 雙層 Attention 架構：顏色愈深代表該句對判決結果影響權重愈高（各句權重總和 = 100%）。";
+    $("marked-note").innerHTML='<p class="note">參考 JudgmentPrediction 雙層 Attention 架構：顏色愈深代表該句對判決結果影響權重愈高（各句權重總和 = 100%）。</p>';
   };
   document.querySelectorAll("[data-case-idx]").forEach(btn=>{
     btn.onclick=()=>openCaseModal(lastResponse.similar[Number(btn.dataset.caseIdx)]);
