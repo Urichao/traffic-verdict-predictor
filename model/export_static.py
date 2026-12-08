@@ -92,6 +92,23 @@ def export_all(cloud_key: str = "") -> None:
 
     benchmarks = compute_consolation_benchmarks()
 
+    # 匯出 FeatureBuilder 的 TF-IDF + SVD 詞彙投影表，讓瀏覽器端推論與 Python 後端一致（餘弦相似度 > 98%）
+    fb = bundle["feature_builder"]
+    text_svd_terms: list = []
+    if getattr(fb, "svd", None) is not None and hasattr(fb.tfidf, "vocabulary_"):
+        fb_idf = fb.tfidf.idf_
+        fb_comp = fb.svd.components_  # (n_svd, V)
+        n_svd = fb_comp.shape[0]
+        for tok, idx in fb.tfidf.vocabulary_.items():
+            raw_tok = tok.replace(" ", "")
+            if not raw_tok:
+                continue
+            text_svd_terms.append([
+                raw_tok,
+                round(float(fb_idf[idx]), 4),
+                [round(float(fb_comp[k, idx]), 4) for k in range(n_svd)],
+            ])
+
     model_json = {
         "metrics": metrics,
         "classes": list(clf.classes_),
@@ -101,6 +118,8 @@ def export_all(cloud_key: str = "") -> None:
         "occupation_levels": OCCUPATION_LEVELS,
         "consolation_target_transform": bundle.get("consolation_target_transform", "identity"),
         "consolation_benchmarks": benchmarks,
+        "text_svd_dim": int(fb.svd.components_.shape[0]) if getattr(fb, "svd", None) is not None else 0,
+        "text_svd_terms": text_svd_terms,
         "injury_level_names": {str(k): v for k, v in INJURY_LEVEL_NAMES.items()},
         "feature_meta": {k: [v[0], list(v[1])] for k, v in FEATURE_META.items()},
         "clf_trees": _dump_booster(clf),

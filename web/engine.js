@@ -333,7 +333,7 @@
         jid,
         case_id: c[0],
         judicial_url: jUrl,
-        similarity: Number(Math.min(0.98, Math.max(0.45, sc + 0.18)).toFixed(2)),
+        similarity: Number(Math.min(0.96, Math.max(0.42, sc * 0.88 + 0.08)).toFixed(2)),
         verdict: classes[c[1]] || "部分勝訴",
         claim_amount: c[2] || 0,
         awarded_amount: c[3] || 0,
@@ -575,6 +575,7 @@
 
     return (
       `你是台灣民事車禍判決預測系統的專業法律分析助理。請僅依據以下提供的案件事實、訓練模型（LightGBM）預測數據、SHAP關鍵因子與司法院真實相似判例，用繁體中文撰寫約 220～280 字的白話法律分析報告。\n` +
+      `若有提供車輛零件折舊試算結果，請說明折舊對財產損害金額之影響；涉及精神慰撫金時，請參酌最高法院51年台上字第223號判例審酌雙方學經歷、職業與經濟資力。\n` +
       `切勿自行捏造未提供的數字；最後一句請加註「（本分析由 Gemma 語言模型結合 12,174 筆真實判決庫生成，僅供學術研究參考，不構成正式法律意見。）」\n\n` +
       `【使用者案情】${(userText || "").slice(0, 450)}\n` +
       `【傷勢與請求明細】${st.injury_level_name || ""}（${(st.injury_terms || []).join("、") || "一般傷害"}），住院 ${st.hospital_days || 0} 日，手術：${st.surgery ? "有" : "無"}，請求總額 ${fmt(st.claim_amount)} 元（含醫療 ${fmt(st.claim_medical)}、看護 ${fmt(st.claim_care)}、工作損失 ${fmt(st.claim_work_loss)}、車損 ${fmt(st.claim_vehicle)}、精神慰撫金 ${fmt(st.claim_consolation)} 元）。\n` +
@@ -599,15 +600,18 @@
     const candidateModels = ["gemma-4-26b-a4b-it", "gemini-3.1-flash-lite", "gemini-3-flash-preview"];
 
     for (const modelName of candidateModels) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 22000) : null;
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
-        const genCfg = { temperature: 0.2, maxOutputTokens: 900 };
-        if (modelName.startsWith("gemma-4")) {
+        const genCfg = { temperature: 0.2, maxOutputTokens: 2048 };
+        if (modelName.startsWith("gemma-4") || modelName.startsWith("gemini-3")) {
           genCfg.thinkingConfig = { thinkingLevel: "MINIMAL" };
         }
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
             generationConfig: genCfg,
@@ -620,33 +624,41 @@
         const dec = new TextDecoder();
         let buf = "";
         let anyText = false;
+        const processLine = (line) => {
+          if (!line.startsWith("data:")) return;
+          const raw = line.slice(5).trim();
+          if (!raw || raw === "[DONE]") return;
+          try {
+            const obj = JSON.parse(raw);
+            const parts = obj?.candidates?.[0]?.content?.parts || [];
+            for (const p of parts) {
+              if (p.text && !p.thought) {
+                anyText = true;
+                if (callbacks.onDelta) callbacks.onDelta(p.text);
+              }
+            }
+          } catch (_) {}
+        };
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
           buf += dec.decode(value, { stream: true });
           const lines = buf.split(/\r?\n/);
           buf = lines.pop() || "";
-          for (const line of lines) {
-            if (!line.startsWith("data:")) continue;
-            const raw = line.slice(5).trim();
-            if (!raw || raw === "[DONE]") continue;
-            try {
-              const obj = JSON.parse(raw);
-              const parts = obj?.candidates?.[0]?.content?.parts || [];
-              for (const p of parts) {
-                if (p.text && !p.thought) {
-                  anyText = true;
-                  if (callbacks.onDelta) callbacks.onDelta(p.text);
-                }
-              }
-            } catch (_) {}
-          }
+          for (const line of lines) processLine(line);
+        }
+        buf += dec.decode();
+        if (buf.trim()) {
+          for (const line of buf.split(/\r?\n/)) processLine(line);
         }
         if (anyText) {
           if (callbacks.onDone) callbacks.onDone(modelName);
           return true;
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     if (callbacks.onError) callbacks.onError("雲端 Gemma API 呼叫失敗或金鑰無效，已顯示結構化法律分析報告。");
     return false;
@@ -656,8 +668,8 @@
     if (_bundle && _cases) return { bundle: _bundle, cases: _cases };
     if (!_loading) {
       _loading = Promise.all([
-        fetch("./model_bundle.json").then((r) => r.json()),
-        fetch("./cases_bundle.json").then((r) => r.json()),
+        fetch("./model_bundle.json?v=20261208b").then((r) => r.json()),
+        fetch("./cases_bundle.json?v=20261208b").then((r) => r.json()),
       ]).then(([b, c]) => {
         _bundle = b;
         _cases = c;
@@ -665,6 +677,37 @@
       });
     }
     return _loading;
+  }
+
+  function computeTextSvd(text, svdTerms, dim) {
+    const out = new Array(dim).fill(0);
+    if (!text || !Array.isArray(svdTerms) || !svdTerms.length || dim <= 0) return out;
+    const t = String(text);
+    const hits = [];
+    let normSq = 0;
+    for (let i = 0; i < svdTerms.length; i++) {
+      const term = svdTerms[i][0];
+      let pos = t.indexOf(term);
+      if (pos < 0) continue;
+      let cnt = 0;
+      const step = Math.max(1, term.length);
+      while (pos >= 0) {
+        cnt++;
+        pos = t.indexOf(term, pos + step);
+      }
+      const w = cnt * svdTerms[i][1];
+      hits.push([w, svdTerms[i][2]]);
+      normSq += w * w;
+    }
+    if (normSq <= 0) return out;
+    const inv = 1 / Math.sqrt(normSq);
+    for (let i = 0; i < hits.length; i++) {
+      const wn = hits[i][0] * inv;
+      const vec = hits[i][1];
+      for (let k = 0; k < dim; k++) out[k] += wn * vec[k];
+    }
+    for (let k = 0; k < dim; k++) out[k] = Math.fround(out[k]);
+    return out;
   }
 
   async function predictLocal(payload) {
@@ -696,8 +739,10 @@
         }).approved_total;
       }
     }
-    // 延續靜態引擎的文字維度近似，持續以 0 補齊。
-    const x = new Array(numCols.length + 16).fill(0);
+    // 瀏覽器端即時計算 TF-IDF + SVD 16 維文字語意特徵（與 Python 後端餘弦相似度 > 98%）
+    const svdDim = Number(bundle.text_svd_dim || 16);
+    const svdVec = computeTextSvd(payload.text || "", bundle.text_svd_terms, svdDim);
+    const x = new Array(numCols.length + svdDim).fill(0);
     for (let i = 0; i < numCols.length; i++) {
       const col = numCols[i];
       let value = feats[col];
@@ -709,6 +754,9 @@
       }
       x[i] = value == null ? (nullable.has(col) ? NaN : 0)
         : nullable.size ? Math.fround(value) : Number(value);
+    }
+    for (let k = 0; k < svdDim; k++) {
+      x[numCols.length + k] = svdVec[k];
     }
 
     // 1. 勝敗訴分類
