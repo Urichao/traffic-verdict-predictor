@@ -56,7 +56,7 @@ body{
   border-bottom:1px solid var(--line);
 }
 .topbar-inner{
-  max-width:1180px;margin:0 auto;padding:12px 20px;
+  max-width:min(1540px,95vw);margin:0 auto;padding:12px 24px;
   display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;
 }
 .brand{display:flex;align-items:center;gap:11px;min-width:0}
@@ -87,7 +87,7 @@ body{
 .btn-icon:hover{border-color:var(--line-strong);background:var(--subtle);color:var(--ink)}
 
 /* 兩階段步驟導覽（同網址免跳轉） */
-.stepper-wrap{max-width:1180px;margin:0 auto;padding:18px 20px 0}
+.stepper-wrap{max-width:min(1540px,95vw);margin:0 auto;padding:18px 24px 0}
 .stepper{
   display:flex;align-items:center;justify-content:center;gap:10px;
   background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
@@ -121,12 +121,12 @@ body{
 }
 
 /* 主內容容器與視圖切換 */
-main{max-width:1180px;margin:0 auto;padding:20px 20px 72px}
+main{max-width:min(1540px,95vw);margin:0 auto;padding:20px 24px 72px}
 .view{animation:viewIn .22s ease-out}
 .view[hidden]{display:none!important}
 @keyframes viewIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
-.input-shell{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
-.result-shell{display:flex;flex-direction:column;gap:18px}
+.input-shell{max-width:min(1260px,100%);margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.result-shell{display:flex;flex-direction:column;gap:20px}
 
 /* Basecoat / Tabler 卡片 */
 .card{
@@ -342,18 +342,20 @@ details.adv[open] summary{margin-bottom:14px;padding-bottom:12px;border-bottom:1
   border:1px solid var(--line);font-size:14px;line-height:1.7;
 }
 
-/* 智慧缺漏引導 */
-.hints-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+/* 智慧缺漏引導（寬鬆直向卡片，避免文字擠成窄欄） */
+.hints-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
+@media (max-width:440px){.hints-wrap{grid-template-columns:1fr}}
 .hint-item{
-  display:flex;justify-content:space-between;align-items:center;gap:12px;
+  display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:12px;
   background:var(--subtle);border:1px solid var(--line);border-left:3.5px solid var(--primary);
-  border-radius:var(--radius-sm);padding:11px 14px;
+  border-radius:var(--radius-sm);padding:16px 18px;
 }
 .hint-item.warn{border-left-color:var(--part)}
 .hint-item.tip{border-left-color:var(--mute)}
-.hint-body{flex:1;min-width:0}
-.hint-body b{display:block;font-size:13.5px;color:var(--ink);margin-bottom:2px}
-.hint-body span{font-size:12.5px;color:var(--mute);line-height:1.5;display:block}
+.hint-body{width:100%}
+.hint-body b{display:block;font-size:14.5px;line-height:1.45;color:var(--ink);margin-bottom:6px}
+.hint-body span{font-size:13.5px;color:var(--mute);line-height:1.65;display:block}
+.hint-actions{width:100%;display:flex;justify-content:flex-end;padding-top:4px}
 
 /* Gemma LLM 報告卡片 */
 .llm-box{
@@ -896,6 +898,14 @@ fetch("/api/status").then(r=>{if(!r.ok)throw new Error(r.status);return r.json()
   backendOnline=true;
   const acc=st.metrics?.lgbm_accuracy?`｜準確率 ${(st.metrics.lgbm_accuracy*100).toFixed(1)}%`:"";
   $("sys-badge").textContent=`判決庫 ${st.indexed_cases} 筆${acc}｜本機伺服器`;
+  // 背景預載雲端推論包金鑰，確保本機未開 Ollama 時也能自動備援至雲端 GPU
+  if(window.StaticVerdictEngine?.ensureLoaded){
+    window.StaticVerdictEngine.ensureLoaded().then(()=>{
+      if(window.StaticVerdictEngine.getCloudApiKey()){
+        $("sys-badge").textContent=`判決庫 ${st.indexed_cases} 筆${acc}｜本機＋雲端 GPU 備援`;
+      }
+    }).catch(()=>{});
+  }
 }).catch(async()=>{
   backendOnline=false;
   try{
@@ -1888,7 +1898,9 @@ function render(r,text){
               <b>${esc(h.title)}</b>
               <span>${esc(h.detail)}</span>
             </div>
-            <button type="button" class="btn-outline" data-hint-idx="${i}" style="white-space:nowrap">${esc(h.action_label||"返回補充")} ${SVG_ICONS.arrowRight}</button>
+            <div class="hint-actions">
+              <button type="button" class="btn-outline" data-hint-idx="${i}" style="white-space:nowrap">${esc(h.action_label||"返回補充")} ${SVG_ICONS.arrowRight}</button>
+            </div>
           </div>`).join("")}
       </div>
     </section>`:"";
@@ -2040,9 +2052,22 @@ function setLlmDone(msg){
   if(dot) dot.classList.add("done");
 }
 
-async function streamLlmExplanation(payload){
-  const box=$("llm-out");
+async function streamLlmExplanation(payload, text, data){
+  const box=$("llm-out"), st=$("llm-state");
   if(!box) return;
+  const fallbackCloud=async()=>{
+    if(st) st.textContent="本機 Ollama 未啟動，自動切換雲端 GPU 即時生成中…";
+    try{
+      if(window.StaticVerdictEngine?.ensureLoaded){
+        await window.StaticVerdictEngine.ensureLoaded().catch(()=>{});
+      }
+      if(window.StaticVerdictEngine?.getCloudApiKey()){
+        await runCloudStream(text||payload.text||"", data||lastResponse);
+        return true;
+      }
+    }catch(_){}
+    return false;
+  };
   try{
     const res=await fetch("/api/explain/stream",{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
@@ -2060,18 +2085,35 @@ async function streamLlmExplanation(payload){
       for(const block of lines){
         if(!block.startsWith("data:")) continue;
         const raw=block.slice(5).trim();
-        if(raw==="[DONE]"){ setLlmDone("Gemma-4-E4B 分析完成"); return; }
+        if(raw==="[DONE]"){
+          if(!started){
+            const ok=await fallbackCloud();
+            if(!ok) setLlmDone("語言模型未連線（顯示結構化摘要）");
+            return;
+          }
+          setLlmDone("本機 Gemma-4-E4B 分析完成");
+          return;
+        }
         const msg=JSON.parse(raw);
-        if(msg.error){ setLlmDone("語言模型未連線（顯示結構化摘要）"); return; }
+        if(msg.error){
+          const ok=await fallbackCloud();
+          if(!ok) setLlmDone("語言模型未連線（顯示結構化摘要）");
+          return;
+        }
         if(msg.delta){
           if(!started){ box.textContent=""; started=true; }
           box.textContent+=msg.delta;
         }
       }
     }
-    setLlmDone("Gemma-4-E4B 分析完成");
+    if(started) setLlmDone("本機 Gemma-4-E4B 分析完成");
+    else{
+      const ok=await fallbackCloud();
+      if(!ok) setLlmDone("語言模型未連線（顯示結構化摘要）");
+    }
   }catch(_){
-    setLlmDone("語言模型未啟動，目前顯示訓練模型摘要");
+    const ok=await fallbackCloud();
+    if(!ok) setLlmDone("語言模型未啟動，目前顯示訓練模型摘要");
   }
 }
 
@@ -2117,7 +2159,7 @@ $("go").onclick=async()=>{
       const data=await res.json();
       render(data, payload.text);
       switchView("result");
-      streamLlmExplanation(payload);
+      streamLlmExplanation(payload, payload.text, data);
     }else{
       const data=await window.StaticVerdictEngine.predictLocal(payload);
       render(data, payload.text);
