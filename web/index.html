@@ -110,6 +110,66 @@ mark.win{background:var(--win-bg)}mark.lose{background:var(--lose-bg)}mark.att{b
 .tabs{display:inline-flex;gap:6px}
 .tab-btn{font:12.5px var(--sans);padding:2px 8px;border:1px solid var(--line);background:var(--field);color:var(--mute);border-radius:4px;cursor:pointer}
 .tab-btn.active{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+/* Item 5: 精神慰撫金實務行情分布條 */
+.bm-card{background:var(--field);border:1px solid var(--line);border-radius:6px;padding:16px 18px}
+.bm-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:14px;font-size:14px}
+.bm-head b{font-size:15.5px;color:var(--ink)}
+.bm-head span{color:var(--mute);font-size:13px}
+.bm-viz{position:relative;height:46px;margin:8px 6px 6px}
+.bm-axis-line{position:absolute;left:0;right:0;top:22px;height:4px;background:var(--line);border-radius:99px}
+.bm-whisker{position:absolute;top:22px;height:4px;background:var(--mute);opacity:.45;border-radius:99px}
+.bm-iqr{position:absolute;top:14px;height:20px;background:var(--win-bg);border:1.5px solid var(--win);border-radius:4px}
+.bm-med{position:absolute;top:11px;width:2.5px;height:26px;background:var(--ink);border-radius:2px;transform:translateX(-50%)}
+.bm-pin{position:absolute;top:24px;width:13px;height:13px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid var(--card);box-shadow:0 1px 4px rgba(0,0,0,.25);z-index:3}
+.bm-pin.pred{background:var(--win)}
+.bm-pin.claim{background:var(--lose);border-radius:2px;transform:translate(-50%,-50%) rotate(45deg);z-index:4}
+.bm-ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:0 4px 10px}
+.bm-legend{display:flex;flex-wrap:wrap;gap:10px 16px;font-size:13px;color:var(--mute);padding-top:8px;border-top:1px dashed var(--line)}
+.bm-legend span{display:inline-flex;align-items:center;gap:5px}
+.bm-swatch{display:inline-block;width:10px;height:10px;border-radius:2px}
+.bm-swatch.iqr{background:var(--win-bg);border:1.5px solid var(--win)}
+.bm-swatch.med{width:3px;height:11px;background:var(--ink)}
+.bm-swatch.pred{border-radius:50%;background:var(--win)}
+.bm-swatch.claim{background:var(--lose);transform:rotate(45deg);width:9px;height:9px}
+.bm-comment{margin-top:10px;padding:9px 12px;border-radius:4px;font-size:13.5px;line-height:1.65;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--win)}
+.bm-comment.warn{border-left-color:var(--lose)}
+.bm-comment.part{border-left-color:var(--part)}
+
+/* Item 8: 智慧缺漏欄位引導 */
+.hints-wrap{display:flex;flex-direction:column;gap:8px}
+.hint-item{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--field);border:1px solid var(--line);border-left:4px solid var(--win);border-radius:4px;padding:10px 14px}
+.hint-item.warn{border-left-color:var(--part)}
+.hint-item.tip{border-left-color:var(--mute)}
+.hint-body{flex:1;min-width:220px}
+.hint-body b{display:block;font-size:14.5px;color:var(--ink);margin-bottom:2px}
+.hint-body span{font-size:13px;color:var(--mute);line-height:1.55}
+.hint-btn{font:500 13px var(--sans);padding:5px 11px;border-radius:4px;border:1px solid var(--win);background:var(--card);color:var(--win);cursor:pointer;white-space:nowrap}
+.hint-btn:hover{background:var(--win);color:#fff}
+@keyframes pulse-focus{0%{box-shadow:0 0 0 0 rgba(47,102,144,.55)}70%{box-shadow:0 0 0 10px rgba(47,102,144,0)}100%{box-shadow:0 0 0 0 rgba(47,102,144,0)}}
+.field-flash{animation:pulse-focus 1.2s ease-out 2;border-color:var(--win)!important}
+
+/* Item 6: 相似判例互動與原文檢視彈窗 */
+.case-title-btn{background:none;border:0;padding:0;font:700 15.5px var(--sans);color:var(--win);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.case-title-btn:hover{opacity:.8}
+.case-actions{grid-column:2/4;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.case-btn{font:12.5px var(--sans);padding:3px 9px;border-radius:4px;border:1px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+.case-btn:hover{border-color:var(--win);color:var(--win)}
+dialog.case-modal{width:min(760px,94vw);max-height:86vh;border:1px solid var(--line);border-radius:8px;padding:0;background:var(--card);color:var(--ink);box-shadow:0 18px 48px rgba(0,0,0,.35)}
+dialog.case-modal::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(2px)}
+.modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--field)}
+.modal-head h3{margin:0;font:700 19px/1.35 var(--serif);color:var(--ink)}
+.modal-head .modal-sub{font-size:13px;color:var(--mute);margin-top:3px}
+.modal-close{background:none;border:1px solid var(--line);border-radius:4px;padding:4px 10px;color:var(--mute);cursor:pointer;font-size:14px}
+.modal-close:hover{color:var(--ink);border-color:var(--ink)}
+.modal-body{padding:16px 20px;overflow-y:auto;max-height:calc(86vh - 135px);display:flex;flex-direction:column;gap:14px}
+.modal-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:600px){.modal-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.modal-sec h4{margin:0 0 6px;font:700 14.5px var(--serif);color:var(--ink);border-left:3px solid var(--win);padding-left:8px}
+.modal-text{background:var(--field);border:1px solid var(--line);border-radius:4px;padding:11px 13px;font-size:14px;line-height:1.75;white-space:pre-wrap;color:var(--ink)}
+.modal-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--line);background:var(--field)}
+.modal-ext{display:inline-flex;align-items:center;gap:6px;background:var(--ink);color:var(--bg);text-decoration:none;padding:7px 14px;border-radius:4px;font:500 13.5px var(--sans)}
+.modal-ext:hover{opacity:.9}
 </style>
 </head>
 <body>
@@ -287,6 +347,21 @@ mark.win{background:var(--win-bg)}mark.lose{background:var(--lose-bg)}mark.att{b
   <div id="out"><div class="empty">請在左側輸入或選擇範例案件，點擊「開始預測與分析」。</div></div>
 </div>
 </main>
+
+<dialog id="case-modal" class="case-modal">
+  <div class="modal-head">
+    <div>
+      <h3 id="cm-title">判決詳情</h3>
+      <div class="modal-sub" id="cm-sub"></div>
+    </div>
+    <button type="button" class="modal-close" id="cm-close">✕ 關閉</button>
+  </div>
+  <div class="modal-body" id="cm-body"></div>
+  <div class="modal-foot">
+    <span class="note" style="margin:0" id="cm-note">資料來源：司法院裁判書開放資料</span>
+    <a id="cm-ext" class="modal-ext" href="https://judgment.judicial.gov.tw/FJUD/default.aspx" target="_blank" rel="noopener">前往司法院裁判書系統查閱全文 ↗</a>
+  </div>
+</dialog>
 
 <script src="./engine.js"></script>
 <script>
@@ -549,6 +624,146 @@ function renderAttentionSentences(sents){
 const VCLS={"原告勝訴":"win","部分勝訴":"part","原告敗訴":"lose"};
 let lastResponse=null, lastText="";
 
+// Item 5: 渲染「歷年同類傷勢精神慰撫金實務行情分布條」
+function renderConsolationBenchmark(bm){
+  if(!bm) return "";
+  const claim=Number(bm.claim_consolation||0);
+  const pred=Number(bm.predicted_consolation||0);
+  const maxScale=Math.max(bm.p90*1.15, claim*1.08, pred*1.15, 50000);
+  const posPct=v=>Math.min(99,Math.max(1,(Number(v||0)/maxScale)*100)).toFixed(2)+"%";
+  const iqrLeft=Math.min(98,(bm.p25/maxScale)*100);
+  const iqrRight=Math.min(99,(bm.p75/maxScale)*100);
+  const iqrWidth=Math.max(2,iqrRight-iqrLeft);
+  const wLeft=Math.min(98,(bm.p10/maxScale)*100);
+  const wRight=Math.min(99,(bm.p90/maxScale)*100);
+  const commentCls=bm.status==="very_high"?"warn":(bm.status==="high"||bm.status==="property_only"?"part":"");
+  const claimPin=claim>0
+    ? `<div class="bm-pin claim" style="left:${posPct(claim)}" title="您的請求慰撫金：$${fmt(claim)} 元"></div>`
+    : "";
+  const predPin=pred>0
+    ? `<div class="bm-pin pred" style="left:${posPct(pred)}" title="模型預估核定：$${fmt(pred)} 元"></div>`
+    : "";
+
+  return `
+  <section>
+    <h2>
+      <span>歷年同類傷勢慰撫金實務行情分布</span>
+      <small>統計自資料庫 ${bm.count} 筆同等級真實核定判決</small>
+    </h2>
+    <div class="bm-card">
+      <div class="bm-head">
+        <b>傷勢等級：${esc(bm.name)}</b>
+        <span>常見區間（P25–P75）：<b>$${fmt(bm.p25)} ～ $${fmt(bm.p75)}</b>｜中位數 <b>$${fmt(bm.p50)}</b></span>
+      </div>
+      <div class="bm-viz" role="img" aria-label="精神慰撫金實務行情分布條">
+        <div class="bm-axis-line"></div>
+        <div class="bm-whisker" style="left:${wLeft.toFixed(2)}%;width:${Math.max(1,wRight-wLeft).toFixed(2)}%"></div>
+        <div class="bm-iqr" style="left:${iqrLeft.toFixed(2)}%;width:${iqrWidth.toFixed(2)}%" title="實務常見 50% 區間：$${fmt(bm.p25)}～$${fmt(bm.p75)}"></div>
+        <div class="bm-med" style="left:${posPct(bm.p50)}" title="實務中位數（P50）：$${fmt(bm.p50)}"></div>
+        ${predPin}
+        ${claimPin}
+      </div>
+      <div class="bm-ticks">
+        <span>$0</span>
+        <span>P25 $${fmt(bm.p25)}</span>
+        <span>中位數 $${fmt(bm.p50)}</span>
+        <span>P75 $${fmt(bm.p75)}</span>
+        <span>$${fmt(Math.round(maxScale/10000)*10000)}</span>
+      </div>
+      <div class="bm-legend">
+        <span><i class="bm-swatch iqr"></i>實務常見 50%（P25–P75）</span>
+        <span><i class="bm-swatch med"></i>實務中位數 $${fmt(bm.p50)}</span>
+        ${pred>0?`<span><i class="bm-swatch pred"></i>模型預估 <b>$${fmt(pred)}</b></span>`:""}
+        ${claim>0?`<span><i class="bm-swatch claim"></i>您的請求 <b>$${fmt(claim)}</b></span>`:""}
+      </div>
+      <div class="bm-comment ${commentCls}">${esc(bm.comment)}</div>
+    </div>
+  </section>`;
+}
+
+// Item 8: 渲染「智慧缺漏欄位引導」與點擊跳轉
+function renderMissingHints(hints){
+  if(!hints || !hints.length) return "";
+  const items=hints.map((h,i)=>`
+    <div class="hint-item ${esc(h.level||"info")}">
+      <div class="hint-body">
+        <b>💡 ${esc(h.title)}</b>
+        <span>${esc(h.detail)}</span>
+      </div>
+      <button type="button" class="hint-btn" data-hint-idx="${i}">${esc(h.action_label||"前往補充")} →</button>
+    </div>`).join("");
+  return `
+  <section>
+    <h2><span>智慧缺漏欄位引導</span><small>補充以下資訊可進一步降低預估誤差</small></h2>
+    <div class="hints-wrap">${items}</div>
+  </section>`;
+}
+
+function jumpToField(targetId, expandId){
+  if(expandId && $(expandId)) $(expandId).open=true;
+  const el=$(targetId);
+  if(!el) return;
+  el.scrollIntoView({behavior:"smooth",block:"center"});
+  setTimeout(()=>{
+    el.focus();
+    el.classList.remove("field-flash");
+    void el.offsetWidth;
+    el.classList.add("field-flash");
+  },260);
+}
+
+// Item 6: 相似判例原文彈窗與司法院系統連結
+const modal=$("case-modal");
+$("cm-close").onclick=()=>modal.close();
+modal.addEventListener("click",e=>{if(e.target===modal) modal.close();});
+
+function renderModalContent(d){
+  const pct=n=>Math.round(Number(n||0)*100);
+  const vc=VCLS[d.verdict]||"part";
+  $("cm-title").textContent=d.case_id||"歷史判決詳情";
+  const dateFmt=d.date&&d.date.length===8?`${d.date.slice(0,4)}/${d.date.slice(4,6)}/${d.date.slice(6,8)}`:(d.date||"");
+  $("cm-sub").innerHTML=`<span class="tag ${vc}">${esc(d.verdict||"")}</span>${dateFmt?` ｜ 裁判日期 ${esc(dateFmt)}`:""}${d.jid?` ｜ 識別碼 ${esc(d.jid)}`:""}`;
+  $("cm-ext").href=d.judicial_url||"https://judgment.judicial.gov.tw/FJUD/default.aspx";
+
+  const mainTxt=d.main_text||d.main_excerpt||"（目前模式僅提供精簡摘要，請點擊下方按鈕前往司法院裁判書系統檢視完整主文與理由）";
+  const courtTxt=d.court_excerpt||"";
+  const factsTxt=d.facts_excerpt||d.summary||"";
+
+  $("cm-body").innerHTML=`
+    <div class="modal-kpis">
+      <div class="kpi"><span>原告請求</span><strong>$${fmt(d.claim_amount)}</strong></div>
+      <div class="kpi"><span>法院判准</span><strong>$${fmt(d.awarded_amount)}</strong></div>
+      <div class="kpi"><span>原告過失</span><strong>${pct(d.plaintiff_fault)}%</strong></div>
+      <div class="kpi"><span>核定慰撫金</span><strong>${d.awarded_consolation>0?"$"+fmt(d.awarded_consolation):"未單獨記載"}</strong></div>
+    </div>
+    ${d.injury_level_name||d.injury_terms?`<div class="note" style="margin:0">傷勢分類：<b>${esc(d.injury_level_name||"")}</b>${d.injury_terms?`（${esc(d.injury_terms)}）`:""}</div>`:""}
+    <div class="modal-sec">
+      <h4>主文原文</h4>
+      <div class="modal-text">${esc(mainTxt)}</div>
+    </div>
+    ${courtTxt?`<div class="modal-sec"><h4>法院判斷重點（慰撫金／過失相抵審酌）</h4><div class="modal-text">${esc(courtTxt)}</div></div>`:""}
+    ${factsTxt?`<div class="modal-sec"><h4>案情摘要</h4><div class="modal-text">${esc(factsTxt)}</div></div>`:""}`;
+}
+
+async function openCaseModal(c){
+  if(!c) return;
+  renderModalContent(c);
+  $("cm-note").textContent=backendOnline&&c.jid?"正在載入完整主文與法院判斷重點…":"雲端精簡預覽模式（點擊右側按鈕可前往司法院查閱全文）";
+  modal.showModal();
+  if(backendOnline && c.jid){
+    try{
+      const res=await fetch(`/api/case/${encodeURIComponent(c.jid)}`);
+      if(res.ok){
+        const detail=await res.json();
+        renderModalContent(detail);
+        $("cm-note").textContent="已載入本機 12,174 筆真實裁判書全文段落";
+        return;
+      }
+    }catch(_){}
+    $("cm-note").textContent="已顯示檢索摘要（點擊右側按鈕可前往司法院查閱全文）";
+  }
+}
+
 function render(r,text){
   lastResponse=r; lastText=text;
   const pct=n=>Math.round(n*100), vc=VCLS[r.label]||"part";
@@ -558,14 +773,21 @@ function render(r,text){
     return `<div class="feat"><span title="${esc(f.term)}">${esc(label)}</span><div class="track"><i style="${pos?"left:50%":"right:50%"};width:${w}%;background:var(--${pos?"win":"lose"})"></i></div><code>${pos?"+":"−"}${f.weight.toFixed(2)}</code></div>`;
   }).join("");
 
-  const cases=r.similar.map(c=>`
+  const cases=r.similar.map((c,idx)=>`
     <div class="case">
       <span class="sim">${pct(c.similarity)}%</span>
-      <span><b>${esc(c.case_id)}</b></span>
+      <span><button type="button" class="case-title-btn" data-case-idx="${idx}">${esc(c.case_id)}</button></span>
       <span class="tag ${VCLS[c.verdict]||"part"}">${esc(c.verdict)}</span>
       <div class="meta">請求 ${fmt(c.claim_amount)} 元 → 判准 <b>${fmt(c.awarded_amount)}</b> 元｜原告過失 ${pct(c.plaintiff_fault)}%</div>
       <p>${esc(c.summary)}</p>
+      <div class="case-actions">
+        <button type="button" class="case-btn" data-case-idx="${idx}">📄 檢視判決主文與重點</button>
+        <a class="case-btn" href="${esc(c.judicial_url||"https://judgment.judicial.gov.tw/FJUD/default.aspx")}" target="_blank" rel="noopener">🔗 司法院原文 ↗</a>
+      </div>
     </div>`).join("");
+
+  const benchmarkHtml=renderConsolationBenchmark(r.consolation_benchmark);
+  const hintsHtml=renderMissingHints(r.missing_hints);
 
   const extraCalcBlocks=[];
   if(r.depreciation && r.depreciation.applied){
@@ -611,7 +833,11 @@ function render(r,text){
     <p class="note">系統辨識傷勢：${esc(r.extracted.injury_level_name)}（${(r.extracted.injury_terms||[]).join("、")||"無特定詞"}）｜請求總額：$${fmt(r.extracted.claim_amount)} 元${bgNote}</p>
   </section>
 
+  ${benchmarkHtml}
+
   ${extraCalcHtml}
+
+  ${hintsHtml}
 
   <section>
     <h2>
@@ -654,6 +880,15 @@ function render(r,text){
     $("marked-box").innerHTML=renderAttentionSentences(lastResponse.sentence_scores);
     $("marked-note").textContent="參考 JudgmentPrediction 雙層 Attention 架構：顏色愈深代表該句對判決結果影響權重愈高（各句權重總和 = 100%）。";
   };
+  document.querySelectorAll("[data-case-idx]").forEach(btn=>{
+    btn.onclick=()=>openCaseModal(lastResponse.similar[Number(btn.dataset.caseIdx)]);
+  });
+  document.querySelectorAll("[data-hint-idx]").forEach(btn=>{
+    btn.onclick=()=>{
+      const h=(lastResponse.missing_hints||[])[Number(btn.dataset.hintIdx)];
+      if(h) jumpToField(h.target_id,h.expand_id);
+    };
+  });
 }
 
 async function streamLlmExplanation(payload){

@@ -119,3 +119,34 @@ def test_predict_with_depreciation_and_extra_fields():
     assert data["extracted"]["claim_future_medical"] == 15000
     assert data["extracted"]["claim_transport"] == 3000
     assert data["extracted"]["plaintiff_monthly_income"] == 55000
+    # 驗證 Item 5：精神慰撫金行情分位數
+    bm = data["consolation_benchmark"]
+    assert bm is not None
+    assert bm["p25"] <= bm["p50"] <= bm["p75"] <= bm["p90"]
+    assert bm["status"] == "normal"  # 骨折請求 20 萬落在 8萬~25萬 常見區間
+    # 驗證 Item 6：相似判例附 jid 與司法院連結，且可透過 /api/case/{jid} 查詢主文原文
+    assert len(data["similar"]) > 0
+    first_sim = data["similar"][0]
+    assert first_sim["jid"]
+    assert "judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id=" in first_sim["judicial_url"]
+    r_case = client.get(f"/api/case/{first_sim['jid']}")
+    assert r_case.status_code == 200, r_case.text
+    detail = r_case.json()
+    assert detail["jid"] == first_sim["jid"]
+    assert detail["main_text"]
+
+
+def test_smart_missing_hints_and_high_consolation_warning():
+    # 短描述 + 有修車費但沒填車齡/零件 + 骨折開價 100 萬慰撫金
+    r = client.post("/api/predict", json={
+        "text": "騎車被撞鎖骨骨折，修車費40,000元，精神慰撫金1,000,000元。",
+    })
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["consolation_benchmark"]["status"] == "very_high"
+    hint_ids = {h["id"] for h in data["missing_hints"]}
+    assert "short_text" in hint_ids
+    assert "vehicle_depreciation" in hint_ids
+    assert "plaintiff_background" in hint_ids
+    assert "liability_evidence" in hint_ids
+

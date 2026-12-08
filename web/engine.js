@@ -323,15 +323,139 @@
       scored.push([score, c]);
     }
     scored.sort((a, b) => b[0] - a[0]);
-    return scored.slice(0, topK).map(([sc, c]) => ({
-      case_id: c[0],
-      similarity: Number(Math.min(0.98, Math.max(0.45, sc + 0.18)).toFixed(2)),
-      verdict: classes[c[1]] || "部分勝訴",
-      claim_amount: c[2] || 0,
-      awarded_amount: c[3] || 0,
-      plaintiff_fault: c[4] || 0,
-      summary: c[7] || "",
-    }));
+    return scored.slice(0, topK).map(([sc, c]) => {
+      const jid = c[8] || "";
+      const jUrl = jid
+        ? "https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id=" +
+          encodeURIComponent(jid).replace(/%2C/gi, ",")
+        : "https://judgment.judicial.gov.tw/FJUD/default.aspx";
+      return {
+        jid,
+        case_id: c[0],
+        judicial_url: jUrl,
+        similarity: Number(Math.min(0.98, Math.max(0.45, sc + 0.18)).toFixed(2)),
+        verdict: classes[c[1]] || "部分勝訴",
+        claim_amount: c[2] || 0,
+        awarded_amount: c[3] || 0,
+        awarded_consolation: c[9] || 0,
+        plaintiff_fault: c[4] || 0,
+        summary: c[7] || "",
+        main_excerpt: c[10] || "",
+        court_excerpt: "",
+      };
+    });
+  }
+
+  const FALLBACK_BENCHMARKS = {
+    "0": { level: 0, name: "無人傷／僅財損", count: 105, p10: 10000, p25: 15000, p50: 60000, p75: 150000, p90: 300000, mean: 142638 },
+    "1": { level: 1, name: "輕傷（擦挫傷）", count: 215, p10: 9000, p25: 15000, p50: 30000, p75: 57500, p90: 100000, mean: 47205 },
+    "2": { level: 2, name: "中度（骨折等）", count: 469, p10: 34000, p25: 80000, p50: 150000, p75: 250000, p90: 400000, mean: 198714 },
+    "3": { level: 3, name: "重傷", count: 97, p10: 100000, p25: 200000, p50: 400000, p75: 1000000, p90: 1320000, mean: 573918 },
+    "4": { level: 4, name: "死亡", count: 64, p10: 400000, p25: 400000, p50: 1200000, p75: 1500000, p90: 2000000, mean: 1117500 },
+  };
+
+  function buildBenchmarkView(injuryLevel, predConsol, claimConsol, bmMap) {
+    const lv = Number(injuryLevel || 0);
+    const claim = Math.max(0, Math.round(Number(claimConsol) || 0));
+    const pred = Math.max(0, Math.round(Number(predConsol) || 0));
+    if (lv === 0 && claim <= 0 && pred <= 0) return null;
+    const src = bmMap || FALLBACK_BENCHMARKS;
+    const row = Object.assign({}, src[String(lv)] || FALLBACK_BENCHMARKS[String(lv)] || FALLBACK_BENCHMARKS["1"]);
+    const fmt = (n) => Number(n || 0).toLocaleString("zh-TW");
+    const { p25, p50, p75, p90 } = row;
+    let status = "normal";
+    let comment = "";
+    if (lv === 0) {
+      status = "property_only";
+      comment = "本案辨識為「無人傷／僅財損」案件。依民法第 195 條實務見解，單純車輛財物毀損通常不得請求精神慰撫金；若實際有受傷請於左側勾選或描述傷勢。";
+    } else if (claim <= 0) {
+      status = "no_claim";
+      comment = `「${row.name}」在資料庫 ${row.count} 筆核定判例中，實務常見區間（25%～75%）為 $${fmt(p25)}～$${fmt(p75)} 元（中位數 $${fmt(p50)} 元）。您尚未填寫請求慰撫金，系統依本案情節預估約 $${fmt(pred)} 元。`;
+    } else if (claim > p90) {
+      status = "very_high";
+      comment = `您請求的慰撫金 $${fmt(claim)} 元已高於 90% 同等級實務判決（P90 = $${fmt(p90)} 元，常見區間 $${fmt(p25)}～$${fmt(p75)} 元），實務上遭法院大幅酌減的風險偏高（本案模型預估核定約 $${fmt(pred)} 元）。`;
+    } else if (claim > p75) {
+      status = "high";
+      comment = `您請求的慰撫金 $${fmt(claim)} 元略高於同等級實務常見區間上限（$${fmt(p25)}～$${fmt(p75)} 元，中位數 $${fmt(p50)} 元），建議備妥手術、復健或學經歷佐證，或評估法院酌減至約 $${fmt(pred)} 元之可能。`;
+    } else if (claim < p25) {
+      status = "low";
+      comment = `您請求的慰撫金 $${fmt(claim)} 元偏保守，低於同等級多數實務判例之常見區間（$${fmt(p25)}～$${fmt(p75)} 元），在肇責明確情況下獲法院全數准許之機率較高。`;
+    } else {
+      status = "normal";
+      comment = `您請求的慰撫金 $${fmt(claim)} 元正好落在同等級實務常見區間（$${fmt(p25)}～$${fmt(p75)} 元，中位數 $${fmt(p50)} 元）內，符合地方法院一般審酌行情。`;
+    }
+    return Object.assign(row, { predicted_consolation: pred, claim_consolation: claim, status, comment });
+  }
+
+  function buildMissingHints(payload, extracted) {
+    const hints = [];
+    const t = String(payload.text || "").trim();
+    const fmt = (n) => Number(n || 0).toLocaleString("zh-TW");
+    const lv = Number(extracted.injury_level || 0);
+    const claimVeh = Number(extracted.claim_vehicle || 0);
+    const claimAmt = Number(extracted.claim_amount || 0);
+    const claimConsol = Number(extracted.claim_consolation || 0);
+    const parts = Number(payload.claim_vehicle_parts || 0);
+    const age = payload.vehicle_age_years;
+    const insDeduct = Number(payload.insurance_deduction || 0);
+
+    if (t.length < 40) {
+      hints.push({
+        id: "short_text", level: "info",
+        title: `案情描述較簡短（目前僅 ${t.length} 字）`,
+        detail: "建議補充雙方行向與違規（如左轉未禮讓、闖紅燈）、具體診斷傷名與各項支出金額，能讓相似判例檢索與模型預測更精準。",
+        target_id: "text", expand_id: "", action_label: "補充案情描述",
+      });
+    }
+    if ((claimVeh > 0 || /修車|車損|維修費|烤漆/.test(t)) && (parts <= 0 || age == null)) {
+      const amtNote = claimVeh > 0 ? `（$${fmt(claimVeh)} 元）` : "";
+      hints.push({
+        id: "vehicle_depreciation", level: "warn",
+        title: `偵測到車輛修復請求${amtNote}，尚未進行零件折舊試算`,
+        detail: "台灣法院實務對「更換新零件」會依車齡扣除折舊（汽車耐用 5 年、機車 3 年），「工資」則不折舊。補充車齡與零件／工資明細即可精算合理核准額。",
+        target_id: "vehicle_age_years", expand_id: "adv-money", action_label: "填寫車齡與零件折舊",
+      });
+    }
+    const hasEdu = Boolean(payload.plaintiff_education || extracted.plaintiff_education);
+    const hasInc = Boolean(payload.plaintiff_monthly_income || extracted.plaintiff_monthly_income);
+    const hasRest = Boolean(payload.plaintiff_rest_months || extracted.plaintiff_rest_months);
+    if (lv >= 2 && !(hasEdu && hasInc && hasRest)) {
+      const miss = [];
+      if (!hasEdu) miss.push("學歷");
+      if (!hasInc) miss.push("月收入");
+      if (!hasRest) miss.push("醫囑休養月數");
+      hints.push({
+        id: "plaintiff_background", level: "info",
+        title: `中重度傷勢建議補充：${miss.join("、")}`,
+        detail: "依最高法院 51 年台上字第 223 號判例，法院量定精神慰撫金會審酌兩造身分、學經歷與資力及休養期間；補充後有助提升慰撫金與分析精準度。",
+        target_id: "plaintiff_education", expand_id: "adv-bg", action_label: "補充背景與休養情形",
+      });
+    }
+    if (lv >= 1 && !extracted.has_criminal && !extracted.has_appraisal) {
+      hints.push({
+        id: "liability_evidence", level: "info",
+        title: "尚未偵測到肇責佐證（刑事判決或車鑑會鑑定）",
+        detail: "在 12,174 筆真實判決模型中，「刑事過失傷害有罪判決」與「車鑑會／初判表肇事主因」是拉高勝訴率最關鍵的指標；若有相關文書建議勾選。",
+        target_id: "has_criminal", expand_id: "", action_label: "檢視肇責勾選項目",
+      });
+    }
+    if (claimAmt <= 0 || (lv >= 1 && claimConsol <= 0)) {
+      hints.push({
+        id: "missing_amounts", level: "warn",
+        title: claimAmt <= 0 ? "尚未完整填寫求償金額明細" : "尚未填寫請求之「精神慰撫金」金額",
+        detail: "補充醫療費、工作損失、精神慰撫金等實際求償金額，才能正確計算判賠金額並比對實務行情落點。",
+        target_id: claimAmt > 0 ? "claim_consolation" : "claim_amount", expand_id: "", action_label: "補充請求金額",
+      });
+    }
+    if (lv >= 1 && insDeduct <= 0 && hints.length < 4) {
+      hints.push({
+        id: "insurance_deduction", level: "tip",
+        title: "若已領取強制險理賠，可填寫扣除額試算淨額",
+        detail: "依強制汽車責任保險法第 32 條，已領取之強制險理賠金會自總判賠金額中扣除；填入後系統會直接算出被告實付淨額。",
+        target_id: "insurance_deduction", expand_id: "adv-money", action_label: "填寫強制險扣除額",
+      });
+    }
+    return hints.slice(0, 4);
   }
 
   function buildDetailedLegalReport(r) {
@@ -670,6 +794,8 @@
       hospital_days: feats.hospital_days || 0,
       surgery: Boolean(feats.surgery),
       disability: Boolean(feats.disability),
+      has_criminal: Boolean(feats.has_criminal),
+      has_appraisal: Boolean(feats.has_appraisal),
       claim_amount: claimAmt,
       claim_medical: feats.claim_medical || 0,
       claim_future_medical: feats.claim_future_medical || 0,
@@ -703,6 +829,14 @@
     const insDeduct = Math.max(0, Math.round(Number(payload.insurance_deduction) || 0));
     const netAward = Math.max(0, predAward - insDeduct);
 
+    const benchmarkView = buildBenchmarkView(
+      extracted.injury_level,
+      predConsol,
+      extracted.claim_consolation,
+      bundle.consolation_benchmarks
+    );
+    const missingHints = buildMissingHints(payload, extracted);
+
     const result = {
       label,
       confidence,
@@ -713,6 +847,8 @@
       predicted_consolation: predConsol,
       extracted,
       depreciation,
+      consolation_benchmark: benchmarkView,
+      missing_hints: missingHints,
       insurance_deduction: insDeduct,
       net_award_after_insurance: netAward,
       reason: "",
@@ -748,5 +884,7 @@
     getCloudApiKey,
     calculateDepreciation,
     extractClientFeatures,
+    buildBenchmarkView,
+    buildMissingHints,
   };
 })(window);
