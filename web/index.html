@@ -1410,6 +1410,13 @@ function mountResultCharts(r){
     const pLose=Math.round((r.class_probs?.["原告敗訴"]||0)*100);
     ch.setOption({
       backgroundColor:"transparent",
+      title:{
+        text:`${Math.round((r.confidence||0)*100)}%`,
+        subtext:r.label||"",
+        left:"center",top:"34%",
+        textStyle:{fontSize:22,fontWeight:800,color:cInk},
+        subtextStyle:{fontSize:12,fontWeight:600,color:cMute}
+      },
       tooltip:{trigger:"item",formatter:"{b}：<b>{c}%</b>",backgroundColor:cCard,borderColor:cLine,textStyle:{color:cInk}},
       legend:{bottom:0,icon:"circle",itemWidth:10,itemHeight:10,textStyle:{color:cMute,fontSize:12}},
       series:[{
@@ -1528,10 +1535,10 @@ function mountResultCharts(r){
         }
       },
       xAxis:{
-        type:"value",min:-1,max:1,
+        type:"value",min:-1.22,max:1.22,
         axisLine:{show:false},
         splitLine:{lineStyle:{color:cLine,type:"dashed"}},
-        axisLabel:{color:cMute,fontSize:11,formatter:v=>v===0?"0":(v>0?"+"+v:v)}
+        axisLabel:{color:cMute,fontSize:11,formatter:v=>Math.abs(v)>1?"":(v===0?"0":(v>0?"+"+v:v))}
       },
       yAxis:{
         type:"category",data:names,
