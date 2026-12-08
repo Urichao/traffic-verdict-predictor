@@ -150,3 +150,41 @@ def test_smart_missing_hints_and_high_consolation_warning():
     assert "plaintiff_background" in hint_ids
     assert "liability_evidence" in hint_ids
 
+
+def test_live_extract_endpoint_formal_and_property_only():
+    formal_text = (
+        "被告無照駕駛自用小客車左轉未禮讓直行車，撞擊原告普通重型機車，"
+        "致原告受有右肱骨頸骨折，住院6日並接受手術。案經刑事庭判處過失傷害罪有罪。"
+        "原告請求醫療費用111,506元、看護費用78,000元、機車修理費13,000元（工資8,645元、零件4,355元，機車出廠已逾13年）、"
+        "精神慰撫金200,000元，共計402,506元（已領取強制汽車責任保險理賠金72,543元）。被告抗辯原告與有過失。"
+    )
+    r = client.post("/api/extract", json={"text": formal_text})
+    assert r.status_code == 200, r.text
+    ex = r.json()["extracted"]
+    assert ex["injury_level"] == 2
+    assert ex["hospital_days"] == 6
+    assert ex["surgery"] is True
+    assert "骨折" in ex["injury_chips"]
+    assert ex["v_no_yield"] is True
+    assert ex["claims_contributory"] is True
+    assert ex["has_criminal"] is True
+    assert ex["claim_medical"] == 111506
+    assert ex["claim_care"] == 78000
+    assert ex["claim_vehicle"] == 13000
+    assert ex["claim_consolation"] == 200000
+    assert ex["claim_amount"] == 402506
+    assert ex["claim_vehicle_parts"] == 4355
+    assert ex["claim_vehicle_labor"] == 8645
+    assert ex["vehicle_age_years"] == 13.0
+    assert ex["vehicle_type"] == "motorcycle"
+    assert ex["insurance_deduction"] == 72543
+
+    # 測試純財損無受傷案例
+    r2 = client.post("/api/extract", json={"text": "雙方小客車擦撞無人受傷，僅車損修車費35,000元。"})
+    assert r2.status_code == 200, r2.text
+    ex2 = r2.json()["extracted"]
+    assert ex2["injury_level"] == 0
+    assert ex2["explicit_no_injury"] is True
+    assert ex2["claim_vehicle"] == 35000
+    assert ex2["claim_amount"] == 35000
+

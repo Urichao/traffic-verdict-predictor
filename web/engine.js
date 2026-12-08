@@ -9,10 +9,10 @@
   let _loading = null;
 
   const INJURY_LEVELS = [
-    [4, ["死亡", "身故", "不治", "傷重不治", "殯葬費"]],
-    [3, ["顱內出血", "腦出血", "硬腦膜", "蜘蛛網膜下腔出血", "腦挫傷", "脊髓損傷", "截肢", "植物人", "癱瘓", "重傷害", "重大傷病", "氣血胸", "脾臟破裂", "肝臟撕裂"]],
-    [2, ["骨折", "粉碎性", "脫臼", "韌帶斷裂", "韌帶撕裂", "撕裂傷", "腦震盪", "半月板", "肋骨", "骨裂"]],
-    [1, ["擦挫傷", "挫傷", "擦傷", "扭傷", "拉傷", "瘀傷", "挫擦傷", "鈍傷", "頸部扭傷"]],
+    [4, ["死亡", "身故", "不治", "傷重不治", "殯葬費", "喪葬費", "撞死", "身亡", "過世", "往生", "喪命"]],
+    [3, ["顱內出血", "腦出血", "內出血", "硬腦膜", "蜘蛛網膜下腔出血", "腦挫傷", "脊髓損傷", "截肢", "植物人", "癱瘓", "重傷害", "重大傷病", "氣血胸", "脾臟破裂", "肝臟撕裂", "昏迷", "加護病房"]],
+    [2, ["骨折", "粉碎性", "脫臼", "韌帶斷裂", "韌帶撕裂", "撕裂傷", "腦震盪", "半月板", "肋骨", "骨裂", "椎間盤突出", "肌袖撕裂", "打鋼釘", "縫針"]],
+    [1, ["擦挫傷", "挫傷", "擦傷", "扭傷", "拉傷", "瘀傷", "挫擦傷", "鈍傷", "頸部扭傷", "瘀青", "黑青", "破皮", "閃到", "紅腫", "皮肉傷"]],
   ];
 
   const VEHICLE_KW = {
@@ -37,16 +37,16 @@
   };
 
   const CLAIM_ITEMS = {
-    claim_medical: ["醫療費用", "醫藥費", "醫療費"],
-    claim_future_medical: ["將來醫療", "後續醫療", "未來醫療"],
-    claim_care: ["看護費", "看護費用", "照護費"],
-    claim_transport: ["交通費", "就醫交通", "計程車資", "計程車費", "計程車車資"],
-    claim_work_loss: ["不能工作損失", "工作損失", "薪資損失", "不能工作之損失", "營業損失", "請假扣薪", "被扣薪", "扣薪", "少賺"],
+    claim_medical: ["醫療費用", "醫藥費", "醫療費", "掛號費", "手術費", "看診", "看醫生", "推拿", "敷料"],
+    claim_future_medical: ["將來醫療", "後續醫療", "未來醫療", "將來復健", "後續復健", "除疤", "拆鋼釘", "拔除鋼釘"],
+    claim_care: ["看護費", "看護費用", "照護費", "請看護"],
+    claim_transport: ["交通費", "就醫交通", "計程車資", "計程車費", "計程車車資", "計程車錢", "搭計程車", "搭小黃", "小黃", "Uber", "救護車"],
+    claim_work_loss: ["不能工作損失", "工作損失", "薪資損失", "不能工作之損失", "營業損失", "請假扣薪", "被扣薪", "扣薪", "少賺", "薪水損失", "不能上班", "無法營業"],
     claim_labor_loss: ["勞動能力減損", "減少勞動能力", "勞動能力之損失"],
-    claim_vehicle: ["車輛修理費", "修車費", "車損", "維修費", "修復費用", "車輛損害", "財物損失"],
+    claim_vehicle: ["車輛修理費", "修車費", "車損", "維修費", "修復費用", "車輛損害", "財物損失", "修理費"],
     claim_funeral: ["殯葬費", "喪葬費"],
     claim_support: ["扶養費"],
-    claim_consolation: ["精神慰撫金", "慰撫金", "精神上損害", "非財產上損害"],
+    claim_consolation: ["精神慰撫金", "慰撫金", "精神上損害", "非財產上損害", "精神賠償", "精神撫慰金", "精神補償"],
   };
 
   const VEHICLE_SPECS = {
@@ -140,32 +140,180 @@
     };
   }
 
+  const CN_DIGIT = {
+    "零": 0, "〇": 0, "○": 0,
+    "一": 1, "壹": 1,
+    "二": 2, "貳": 2, "兩": 2,
+    "三": 3, "參": 3, "叁": 3,
+    "四": 4, "肆": 4,
+    "五": 5, "伍": 5,
+    "六": 6, "陸": 6,
+    "七": 7, "柒": 7,
+    "八": 8, "捌": 8,
+    "九": 9, "玖": 9,
+  };
+  const CN_UNIT = { "十": 10, "拾": 10, "百": 100, "佰": 100, "千": 1000, "仟": 1000 };
+  const CN_BIG = { "萬": 10000, "万": 10000, "億": 100000000 };
+  const NUM_CHARS = "0-9０-９,，零〇○一壹二貳兩三參叁四肆五伍六陸七柒八捌九玖十拾百佰千仟萬万億";
+  // 支援「45,000元」、「20萬元」、「20萬」、「3.5萬」、「三萬五」、「5千」等口語與正式金額
+  const AMOUNT_RE = new RegExp(
+    "(?:新[臺台]幣)?\\s*(?:[（(]下同[)）])?\\s*(?:大約|約|近|約為)?\\s*" +
+    "(?:" +
+      "([" + NUM_CHARS + ".．]+)\\s*(?:元|塊)" +
+      "|" +
+      "([0-9０-９,，零〇○一壹二貳兩三參叁四肆五伍六陸七柒八捌九玖十拾百佰.．]+[萬万億千仟](?:[1-9一二兩三四五六七八九]|[0-9０-９,，零〇○一壹二貳兩三參叁四肆五伍六陸七柒八捌九玖十拾百佰千仟]+)?)(?![年月日時分秒歲公分公尺公里公斤%％萬万億])" +
+    ")"
+  );
+
+  function normalizeWidth(str) {
+    return String(str || "").replace(/[０-９，．％：]/g, (ch) => {
+      const code = ch.charCodeAt(0);
+      if (code >= 0xff10 && code <= 0xff19) return String.fromCharCode(code - 0xfee0);
+      return ({ "，": ",", "．": ".", "％": "%", "：": ":" }[ch] || ch);
+    });
+  }
+
+  function _parseCnInteger(s) {
+    if (!s) return null;
+    for (const [unitText, unitVal] of [["億", 100000000], ["萬", 10000], ["万", 10000]]) {
+      const idx = s.indexOf(unitText);
+      if (idx >= 0) {
+        if (s.indexOf(unitText, idx + 1) >= 0) return null;
+        const left = s.slice(0, idx);
+        const right = s.slice(idx + 1);
+        const lv = left ? _parseCnInteger(left) : 1;
+        const rv = right ? _parseCnInteger(right) : 0;
+        if (lv === null || rv === null) return null;
+        return lv * unitVal + rv;
+      }
+    }
+    let hasSmallUnit = false;
+    for (const ch of s) if (ch in CN_UNIT) { hasSmallUnit = true; break; }
+    if (!hasSmallUnit) {
+      let digits = "";
+      for (const ch of s) {
+        if (ch >= "0" && ch <= "9") digits += ch;
+        else if (ch in CN_DIGIT) digits += String(CN_DIGIT[ch]);
+        else return null;
+      }
+      return digits ? parseInt(digits, 10) : null;
+    }
+    let total = 0;
+    let num = null;
+    let lastUnit = 10000;
+    for (const ch of s) {
+      if (ch >= "0" && ch <= "9") num = (num || 0) * 10 + Number(ch);
+      else if (ch in CN_DIGIT) num = (num || 0) * 10 + CN_DIGIT[ch];
+      else if (ch in CN_UNIT) {
+        const u = CN_UNIT[ch];
+        if (u >= lastUnit) return null;
+        total += (num === null ? 1 : num) * u;
+        num = null;
+        lastUnit = u;
+      } else {
+        return null;
+      }
+    }
+    return total + (num || 0);
+  }
+
+  function cn2int(raw) {
+    if (!raw) return null;
+    const s = normalizeWidth(raw).replace(/,/g, "").trim();
+    if (!s) return null;
+    const dec = s.match(/^(\d+(?:\.\d+)?)([萬万億]?)$/);
+    if (dec) {
+      let val = parseFloat(dec[1]);
+      if (!Number.isFinite(val)) return null;
+      if (dec[2]) val *= CN_BIG[dec[2]];
+      return Math.round(val);
+    }
+    const shortM = s.match(/^(.+[萬万千仟百佰])([一二兩三四五六七八九1-9])$/);
+    if (shortM) {
+      const base = _parseCnInteger(shortM[1]);
+      const dCh = shortM[2];
+      const digit = dCh >= "1" && dCh <= "9" ? Number(dCh) : CN_DIGIT[dCh];
+      const uMap = { "萬": 10000, "万": 10000, "千": 1000, "仟": 1000, "百": 100, "佰": 100 };
+      const u = uMap[shortM[1].slice(-1)];
+      if (base !== null && u) return base + digit * (u / 10);
+    }
+    return _parseCnInteger(s);
+  }
+
+  function matchAmount(str) {
+    const m = AMOUNT_RE.exec(str || "");
+    if (!m) return null;
+    const tok = m[1] || m[2];
+    const v = cn2int(tok);
+    if (v === null || v <= 0) return null;
+    return { value: v, index: m.index, end: m.index + m[0].length };
+  }
+
   function hasAny(text, kws) {
     return kws.some((k) => text.includes(k));
   }
 
+  const ALL_CLAIM_KWS = Object.values(CLAIM_ITEMS).flat();
+
   function parseAmountAfter(text, kws, windowLen = 40) {
-    for (const k of kws) {
-      const idx = text.indexOf(k);
-      if (idx >= 0) {
-        const sub = text.slice(idx + k.length, idx + k.length + windowLen);
-        const m = sub.match(/([0-9][0-9,，]*)\s*元/);
-        if (m) {
-          const v = parseInt(m[1].replace(/[,，]/g, ""), 10);
-          if (v > 0) return v;
+    const otherKws = ALL_CLAIM_KWS.filter((w) => !kws.includes(w));
+    const clauses = (text || "").split(/[。；;\n，、]|,(?!\d{3}(?:\D|$))/);
+    for (const clause of clauses) {
+      const hits = [];
+      for (const word of kws) {
+        let pos = clause.indexOf(word);
+        while (pos >= 0) {
+          hits.push({ start: pos, end: pos + word.length, len: word.length });
+          pos = clause.indexOf(word, pos + word.length);
         }
+      }
+      hits.sort((a, b) => a.start - b.start || b.len - a.len);
+      for (const hit of hits) {
+        const before = clause.slice(0, hit.start);
+        if (/沒有|並無|未有|無須|不需|未請求|不請求|否認|未發生/.test(before)) continue;
+        let tail = clause.slice(hit.end, hit.end + windowLen);
+        let minBound = tail.length;
+        for (const ow of otherKws) {
+          const bIdx = tail.indexOf(ow);
+          if (bIdx >= 0 && bIdx < minBound) minBound = bIdx;
+        }
+        tail = tail.slice(0, minBound);
+        const amt = matchAmount(tail);
+        if (!amt) continue;
+        const ctx = tail.slice(0, amt.index);
+        if (/不詳|不明|不清楚|未知|未確定|待確認|沒有|不需|無須|不請求|未支出/.test(ctx)) continue;
+        return amt.value;
       }
     }
     return 0;
   }
 
   function extractClaimAmount(text) {
-    const m1 = text.match(/(?:共計|合計|總計|合計請求|給付(?:原告)?)\s*(?:新[臺台]幣)?\s*([0-9][0-9,，]*)\s*元/);
-    if (m1) {
-      const v = parseInt(m1[1].replace(/[,，]/g, ""), 10);
-      if (v > 0) return v;
+    const t = text || "";
+    const totalRe = new RegExp(
+      "(?:共計|合計|總計|總共(?:請求|求償)?|合計請求|請求(?:賠償|給付)?(?:總額|金額)?|求償(?:總額|金額)?|給付原告)\\s*(?:為|達)?\\s*" +
+      AMOUNT_RE.source,
+      "g"
+    );
+    let best = 0;
+    let m;
+    while ((m = totalRe.exec(t)) !== null) {
+      const tok = m[1] || m[2];
+      const v = cn2int(tok);
+      if (v && v > best) best = v;
     }
-    return 0;
+    return best;
+  }
+
+  function extractHospitalDays(text) {
+    const t = text || "";
+    if (/(?:沒有|未曾|並未|無須|無需|未)\s*住院/.test(t) && !/住院(?:治療)?(?:共|計|達|約)?\s*[0-9０-９一二兩三四五六七八九十]+\s*(?:日|天)/.test(t)) {
+      return 0;
+    }
+    const hm = t.match(/(?:住院(?:治療)?|住加護病房)(?:共|計|達|約|了)?\s*([0-9０-９一二兩三四五六七八九十百]+)\s*(?:日|天)/);
+    if (!hm) return 0;
+    const v = cn2int(hm[1]);
+    return v && v > 0 && v <= 365 ? v : 0;
   }
 
   function extractFeatures(payload) {
@@ -183,9 +331,10 @@
     }
     f.injury_level = level;
     f.injury_terms = Array.from(hits);
-    const hm = t.match(/住院(?:治療)?(?:共|計|達)?\s*([0-9]+)\s*(?:日|天)/);
-    f.hospital_days = hm ? parseInt(hm[1], 10) : 0;
-    f.surgery = hasAny(t, ["手術", "開刀", "內固定"]) ? 1 : 0;
+    f.hospital_days = extractHospitalDays(t);
+    const hasNegSurgery = /(?:沒有|未曾|並未|無須|無需|免|不用)\s*(?:接受)?(?:手術|開刀)/.test(t);
+    const hasPosSurgery = hasAny(t, ["手術", "開刀", "內固定", "打鋼釘", "骨板復位", "復位固定"]);
+    f.surgery = hasPosSurgery && !hasNegSurgery ? 1 : 0;
     f.disability = hasAny(t, ["勞動能力減損", "減少勞動能力", "失能", "殘廢"]) ? 1 : 0;
     f.death = level === 4 ? 1 : 0;
     f.has_criminal = hasAny(t, ["刑事判決", "過失傷害", "過失致死", "刑事庭", "附帶民事"]) ? 1 : 0;
@@ -668,8 +817,8 @@
     if (_bundle && _cases) return { bundle: _bundle, cases: _cases };
     if (!_loading) {
       _loading = Promise.all([
-        fetch("./model_bundle.json?v=20261208b").then((r) => r.json()),
-        fetch("./cases_bundle.json?v=20261208b").then((r) => r.json()),
+        fetch("./model_bundle.json?v=20261208c").then((r) => r.json()),
+        fetch("./cases_bundle.json?v=20261208c").then((r) => r.json()),
       ]).then(([b, c]) => {
         _bundle = b;
         _cases = c;
@@ -913,14 +1062,154 @@
     return result;
   }
 
+  const INJURY_CHIP_MAP = [
+    ["擦挫傷", ["擦挫傷", "挫傷", "擦傷", "瘀傷", "挫擦傷", "瘀青", "黑青", "破皮", "扭傷", "拉傷"]],
+    ["骨折", ["骨折", "骨裂", "粉碎性", "肋骨", "打鋼釘"]],
+    ["腦震盪", ["腦震盪"]],
+    ["韌帶撕裂", ["韌帶撕裂", "韌帶斷裂", "半月板", "肌袖撕裂"]],
+    ["顱內出血", ["顱內出血", "腦出血", "硬腦膜", "蜘蛛網膜下腔出血", "腦挫傷"]],
+    ["勞動能力減損", ["勞動能力減損", "減少勞動能力", "失能"]],
+  ];
+
   function extractClientFeatures(text) {
-    const f = extractFeatures({ text });
-    const partsM = (text || "").match(/零件(?:費用|費)?\s*(?:為|共|計|花了)?\s*([0-9][0-9,，]*)\s*元/);
-    const laborM = (text || "").match(/(?:工資|工錢|工費|烤漆費?)\s*(?:為|共|計|花了)?\s*([0-9][0-9,，]*)\s*元/);
-    const ageM = (text || "").match(/(?:車齡|使用(?:期間)?(?:已達|約)?)\s*([0-9]+(?:\.[0-9]+)?)\s*年/);
-    f.claim_vehicle_parts = partsM ? parseInt(partsM[1].replace(/[,，]/g, ""), 10) : null;
-    f.claim_vehicle_labor = laborM ? parseInt(laborM[1].replace(/[,，]/g, ""), 10) : null;
-    f.vehicle_age_years = ageM ? parseFloat(ageM[1]) : null;
+    const t = text || "";
+    const f = extractFeatures({ text: t });
+
+    // 1. 對應前端 6 個常見傷勢膠囊與明確無傷／手術判定
+    const chips = [];
+    for (const [chipName, kws] of INJURY_CHIP_MAP) {
+      if (kws.some((k) => t.includes(k))) chips.push(chipName);
+    }
+    f.injury_chips = chips;
+    const hasNegSurgery = /(?:沒有|未曾|並未|無須|無需|免|不用)\s*(?:接受)?(?:手術|開刀)/.test(t);
+    f.surgery_explicit = f.surgery ? true : (hasNegSurgery ? false : null);
+
+    // 2. 修車零件費、工資費、車齡與車種
+    const conn = "\\s*(?:為|共|計|花了|花費)?\\s*[:：]?\\s*";
+    const partsRe = new RegExp("零件(?:費用|費)?" + conn + AMOUNT_RE.source, "g");
+    const laborRe = new RegExp("(?:工資|工錢|工費|烤漆(?:費|費用)?)" + conn + AMOUNT_RE.source, "g");
+    let partsSum = 0;
+    let laborSum = 0;
+    let m;
+    while ((m = partsRe.exec(t)) !== null) {
+      const v = cn2int(m[1] || m[2]);
+      if (v) partsSum += v;
+    }
+    while ((m = laborRe.exec(t)) !== null) {
+      const v = cn2int(m[1] || m[2]);
+      if (v) laborSum += v;
+    }
+    f.claim_vehicle_parts = partsSum || null;
+    f.claim_vehicle_labor = laborSum || null;
+    if (!f.claim_vehicle && (partsSum > 0 || laborSum > 0)) {
+      f.claim_vehicle = partsSum + laborSum;
+      const itemSum = Object.keys(CLAIM_ITEMS).reduce((acc, k) => acc + (Number(f[k]) || 0), 0);
+      if (itemSum > (f.claim_amount || 0)) f.claim_amount = itemSum;
+    }
+
+    const ageM = normalizeWidth(t).match(
+      /(?:車齡|出廠(?:迄今|至今)?(?:已)?(?:逾|滿|達|約)?|使用(?:期間)?(?:已達|已逾|約|共)?|(?:買|開|騎)了(?:約|逾|滿)?)\s*([0-9]+(?:\.[0-9]+)?|[一二兩三四五六七八九十]+)\s*年(?:\s*(半)|(?:\s*([0-9]+|[一二兩三四五六七八九十]+)\s*(?:個)?月))?/
+    );
+    let ageYears = null;
+    if (ageM) {
+      const yrRaw = ageM[1];
+      const yrs = /^\d+(?:\.\d+)?$/.test(yrRaw) ? parseFloat(yrRaw) : cn2int(yrRaw);
+      if (yrs !== null && yrs >= 0 && yrs <= 40) {
+        let mos = 0;
+        if (ageM[2] === "半") mos = 6;
+        else if (ageM[3]) {
+          const mVal = /^\d+$/.test(ageM[3]) ? parseFloat(ageM[3]) : cn2int(ageM[3]);
+          if (mVal !== null && mVal >= 0 && mVal < 12) mos = mVal;
+        }
+        ageYears = Number((yrs + mos / 12).toFixed(2));
+      }
+    }
+    f.vehicle_age_years = ageYears;
+
+    let vehType = null;
+    if (/(?:計程車|營業小客車|營業用小客車)/.test(t)) vehType = "commercial_car";
+    else if (/(?:大貨車|貨車|大客車|聯結車)/.test(t)) vehType = "truck";
+    else if (/(?:機車|重機|機器腳踏車)/.test(t) && !/(?:原告駕駛自小客車|原告自小客車|我開(?:自用)?(?:小客)?車)/.test(t)) vehType = "motorcycle";
+    else if (/(?:自小客車|小客車|自用小客車|轎車|汽車)/.test(t)) vehType = "car";
+    f.vehicle_type = vehType;
+
+    // 明確「無人傷／僅財損」判定
+    const explicitNoInjury =
+      f.injury_level === 0 &&
+      (/(?:無人受傷|沒有受傷|未受傷|並未受傷|僅車損|單純車損|純財損)/.test(t) ||
+        f.claim_vehicle > 0 || partsSum > 0 || laborSum > 0);
+    f.explicit_no_injury = explicitNoInjury;
+
+    // 3. 已領強制險／保險理賠扣除額
+    const insRe = new RegExp(
+      "(?:(?:已領(?:取)?|領取|已獲(?:賠)?|扣除)\\s*(?:強制(?:汽車責任)?保險|強制險|任意險|保險(?:理賠)?|理賠)(?:理賠金|給付|保險金|金|款)?|(?:強制(?:汽車責任)?保險|強制險)(?:已)?(?:理賠|給付|賠付)(?:金|了)?)\\s*(?:新[臺台]幣)?\\s*(?:計|共|約|為)?\\s*" +
+      AMOUNT_RE.source
+    );
+    const insM = insRe.exec(t);
+    f.insurance_deduction = insM ? (cn2int(insM[1] || insM[2]) || null) : null;
+
+    // 4. 當事人學經歷、月收入、醫囑休養月數與勞動能力減損比例（避開被告背景）
+    const nt = normalizeWidth(t);
+    const eduMap = { "小學": "國小", "大專": "專科", "研究所": "碩士" };
+    let pEdu = null;
+    let pOcc = null;
+    let pInc = null;
+    let pRest = null;
+    let pLaborRatio = null;
+
+    const sentences = nt.split(/[。；;\n]/);
+    for (const rawSent of sentences) {
+      const sent = rawSent.replace(/\s+/g, "");
+      if (!sent) continue;
+      // 若該句只提被告而沒提原告／我，略過背景擷取
+      const hasDef = sent.includes("被告");
+      const hasPla = sent.includes("原告") || /(?:^|[^\u4e00-\u9fff])我/.test(sent);
+      if (hasDef && !hasPla && /(?:畢業|學歷|職業|月薪|月收入)/.test(sent)) continue;
+
+      if (!pEdu) {
+        const em = sent.match(/(?:學歷(?:為|是|:)?|教育程度(?:為|是|:)?)?(博士|碩士|研究所|大學|大專|專科|高中|高職|國中|國小|小學)(?:畢業|學歷)/) ||
+          sent.match(/(?:學歷(?:為|是|:)|教育程度(?:為|是|:))(博士|碩士|研究所|大學|大專|專科|高中|高職|國中|國小|小學)/);
+        if (em && !/未畢業|肄業/.test(em[0])) pEdu = eduMap[em[1]] || em[1];
+      }
+      if (!pOcc) {
+        const om = sent.match(/(?:從事|擔任|職業(?:為|是|:)|現為|當|身為)(設計師|工程師|計程車司機|貨車司機|司機|教師|老師|護理師|護士|醫師|工人|服務生|店員|廚師|公務員|學生|無業|待業|退休)/);
+        if (om) pOcc = om[1] === "老師" ? "教師" : (om[1] === "護士" ? "護理師" : om[1]);
+      }
+      if (!pInc) {
+        const incRe = new RegExp("(?:每月收入|每月薪資|月收入|月薪)(?:為|是|:)?(?:大約|約)?\\s*" + AMOUNT_RE.source);
+        const im = incRe.exec(sent);
+        if (im && !/(?:至|到|以上|以下|~|～)/.test(sent.slice(Math.max(0, im.index - 2), im.index + im[0].length + 2))) {
+          const iv = cn2int(im[1] || im[2]);
+          if (iv && iv >= 5000 && iv <= 2000000) pInc = iv;
+        }
+      }
+      if (!pRest) {
+        const rm = sent.match(/(?:醫囑|醫師建議|醫生建議|醫生說|醫生叫我|術後)(?:應|需|須|宜|建議)?(?:休養|休息|專人照顧|需人照顧|日常生活需人照顧)?(?:大約|約|至少)?([0-9]+(?:\.[0-9]+)?|[一二兩三四五六七八九十]+|半)(?:個)?月(半)?(?:日常生活)?(?:需人照顧|休養|休息|無法工作|不能工作)?/);
+        if (rm && /(?:休養|休息|照顧|無法工作|不能工作)/.test(rm[0])) {
+          const rawR = rm[1];
+          const baseM = rawR === "半" ? 0.5 : (/^\d+(?:\.\d+)?$/.test(rawR) ? parseFloat(rawR) : cn2int(rawR));
+          if (baseM !== null && baseM > 0 && baseM <= 60) {
+            pRest = baseM + (rm[2] === "半" ? 0.5 : 0);
+          }
+        } else if (/(?:醫囑|醫師|醫生|術後)[^，。]{0,8}(?:休養|休息)半年/.test(sent)) {
+          pRest = 6;
+        }
+      }
+      if (!pLaborRatio) {
+        const lm = sent.match(/(?:勞動能力減損|勞動能力減少|減少勞動能力)(?:比例)?(?:為|達|:)?(?:大約|約)?(?:百分之([零一二三四五六七八九十百0-9]+)|([0-9]+(?:\.[0-9]+)?)\s*%)/);
+        if (lm) {
+          const pctVal = lm[2] ? parseFloat(lm[2]) : cn2int(lm[1]);
+          if (pctVal !== null && pctVal > 0 && pctVal <= 100) pLaborRatio = Number((pctVal / 100).toFixed(4));
+        }
+      }
+    }
+
+    f.plaintiff_education = pEdu;
+    f.plaintiff_occupation = pOcc;
+    f.plaintiff_monthly_income = pInc;
+    f.plaintiff_rest_months = pRest;
+    f.plaintiff_labor_loss_ratio = pLaborRatio;
+
     return f;
   }
 
@@ -932,6 +1221,7 @@
     getCloudApiKey,
     calculateDepreciation,
     extractClientFeatures,
+    cn2int,
     buildBenchmarkView,
     buildMissingHints,
   };

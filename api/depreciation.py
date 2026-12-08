@@ -136,14 +136,26 @@ def extract_vehicle_parts_labor(text: str) -> dict[str, Any]:
             labor_sum += v
 
     age_years = None
-    m_age = re.search(r"(?:車齡|使用(?:期間)?(?:已達|已逾|約|共)?)\s*([0-9０-９]+(?:\.[0-9０-９]+)?)\s*年(?:\s*([0-9０-９]+)\s*(?:個)?月)?", t)
+    m_age = re.search(
+        r"(?:車齡|出廠(?:迄今|至今)?(?:已)?(?:逾|滿|達|約)?|使用(?:期間)?(?:已達|已逾|約|共)?|(?:買|開|騎)了(?:約|逾|滿)?)\s*"
+        r"([0-9０-９]+(?:\.[0-9０-９]+)?)\s*年(?:\s*(半)|(?:\s*([0-9０-９]+)\s*(?:個)?月))?",
+        t,
+    )
     if m_age:
         try:
             yrs = float(m_age.group(1))
-            mos = float(m_age.group(2)) if m_age.group(2) else 0.0
+            mos = 6.0 if m_age.group(2) == "半" else (float(m_age.group(3)) if m_age.group(3) else 0.0)
             age_years = round(yrs + mos / 12.0, 2)
         except ValueError:
             age_years = None
+
+    m_ins = re.search(
+        rf"(?:(?:已領(?:取)?|領取|已獲(?:賠)?|扣除)\s*(?:強制(?:汽車責任)?保險|強制險|任意險|保險(?:理賠)?|理賠)(?:理賠金|給付|保險金|金|款)?|"
+        rf"(?:強制(?:汽車責任)?保險|強制險)(?:已)?(?:理賠|給付|賠付)(?:金|了)?)\s*"
+        rf"(?:新[臺台]幣)?\s*(?:計|共|約|為)?\s*(?:大約|約)?\s*([{NUM_CHARS}.．]+)\s*(?:元|塊)?",
+        t,
+    )
+    ins_deduct = cn2int(m_ins.group(1)) if m_ins else None
 
     veh_type = None
     if any(k in t for k in ("計程車", "營業小客車", "營業用小客車")):
@@ -160,4 +172,5 @@ def extract_vehicle_parts_labor(text: str) -> dict[str, Any]:
         "claim_vehicle_labor": labor_sum or None,
         "vehicle_age_years": age_years,
         "vehicle_type": veh_type,
+        "insurance_deduction": ins_deduct or None,
     }

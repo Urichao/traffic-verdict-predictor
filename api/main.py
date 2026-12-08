@@ -319,6 +319,110 @@ def _rule_summary(ml: dict, depreciation: dict | None = None, ins_deduct: int = 
     )
 
 
+class ExtractRequest(BaseModel):
+    text: str = Field(default="", description="使用者輸入之案情文字")
+
+
+def _extract_form_fields(text: str) -> dict[str, Any]:
+    """從案情文字自動擷取所有表單欄位（供 /api/extract 與 /api/upload-text 共用）。"""
+    feats = extract_features(text)
+    veh_parts = extract_vehicle_parts_labor(text)
+    t = text or ""
+    injury_level = int(feats.get("injury_level") or 0)
+    explicit_no_injury = (
+        injury_level == 0
+        and (
+            any(k in t for k in ("無人受傷", "沒有受傷", "未受傷", "並未受傷", "僅車損", "單純車損", "純財損"))
+            or int(feats.get("claim_vehicle") or 0) > 0
+            or bool(veh_parts.get("claim_vehicle_parts"))
+            or bool(veh_parts.get("claim_vehicle_labor"))
+        )
+    )
+    has_neg_surgery = any(k in t for k in ("沒有手術", "未手術", "無須手術", "無需手術", "沒有開刀", "未開刀", "不用開刀"))
+    surgery_val = bool(feats.get("surgery"))
+    surgery_explicit = True if surgery_val else (False if has_neg_surgery else None)
+
+    chip_map = (
+        ("擦挫傷", ("擦挫傷", "挫傷", "擦傷", "瘀傷", "挫擦傷", "瘀青", "黑青", "破皮", "扭傷", "拉傷")),
+        ("骨折", ("骨折", "骨裂", "粉碎性", "肋骨", "打鋼釘")),
+        ("腦震盪", ("腦震盪",)),
+        ("韌帶撕裂", ("韌帶撕裂", "韌帶斷裂", "半月板", "肌袖撕裂")),
+        ("顱內出血", ("顱內出血", "腦出血", "硬腦膜", "蜘蛛網膜下腔出血", "腦挫傷")),
+        ("勞動能力減損", ("勞動能力減損", "減少勞動能力", "失能")),
+    )
+    injury_chips = [name for name, kws in chip_map if any(k in t for k in kws)]
+
+    claim_vehicle = int(feats.get("claim_vehicle") or 0)
+    parts_v = int(veh_parts.get("claim_vehicle_parts") or 0)
+    labor_v = int(veh_parts.get("claim_vehicle_labor") or 0)
+    if claim_vehicle == 0 and (parts_v > 0 or labor_v > 0):
+        claim_vehicle = parts_v + labor_v
+
+    claim_amount = int(feats.get("claim_amount") or 0)
+    item_sum = (
+        int(feats.get("claim_medical") or 0)
+        + int(feats.get("claim_future_medical") or 0)
+        + int(feats.get("claim_care") or 0)
+        + int(feats.get("claim_transport") or 0)
+        + int(feats.get("claim_work_loss") or 0)
+        + int(feats.get("claim_labor_loss") or 0)
+        + claim_vehicle
+        + int(feats.get("claim_funeral") or 0)
+        + int(feats.get("claim_support") or 0)
+        + int(feats.get("claim_consolation") or 0)
+    )
+    if item_sum > claim_amount:
+        claim_amount = item_sum
+
+    return {
+        "injury_level": injury_level,
+        "injury_level_name": INJURY_LEVEL_NAMES.get(injury_level, ""),
+        "explicit_no_injury": explicit_no_injury,
+        "injury_terms": feats.get("injury_terms", []),
+        "injury_chips": injury_chips,
+        "hospital_days": int(feats.get("hospital_days") or 0),
+        "surgery": surgery_val,
+        "surgery_explicit": surgery_explicit,
+        "disability": bool(feats.get("disability")),
+        "has_criminal": bool(feats.get("has_criminal")),
+        "has_appraisal": bool(feats.get("has_appraisal")),
+        "claims_contributory": bool(feats.get("claims_contributory")),
+        "v_red_light": bool(feats.get("v_red_light")),
+        "v_drunk": bool(feats.get("v_drunk")),
+        "v_no_yield": bool(feats.get("v_no_yield")),
+        "claim_medical": int(feats.get("claim_medical") or 0),
+        "claim_future_medical": int(feats.get("claim_future_medical") or 0),
+        "claim_care": int(feats.get("claim_care") or 0),
+        "claim_transport": int(feats.get("claim_transport") or 0),
+        "claim_work_loss": int(feats.get("claim_work_loss") or 0),
+        "claim_labor_loss": int(feats.get("claim_labor_loss") or 0),
+        "claim_vehicle": claim_vehicle,
+        "claim_funeral": int(feats.get("claim_funeral") or 0),
+        "claim_support": int(feats.get("claim_support") or 0),
+        "claim_consolation": int(feats.get("claim_consolation") or 0),
+        "claim_amount": claim_amount,
+        "claim_vehicle_parts": veh_parts["claim_vehicle_parts"],
+        "claim_vehicle_labor": veh_parts["claim_vehicle_labor"],
+        "vehicle_age_years": veh_parts["vehicle_age_years"],
+        "vehicle_type": veh_parts["vehicle_type"],
+        "insurance_deduction": veh_parts["insurance_deduction"],
+        "plaintiff_education": feats.get("plaintiff_education"),
+        "plaintiff_occupation": feats.get("plaintiff_occupation"),
+        "plaintiff_monthly_income": feats.get("plaintiff_monthly_income"),
+        "plaintiff_rest_months": feats.get("plaintiff_rest_months"),
+        "plaintiff_labor_loss_ratio": feats.get("plaintiff_labor_loss_ratio"),
+    }
+
+
+@app.post("/api/extract")
+def extract_from_text(req: ExtractRequest):
+    """即時從使用者輸入的案情文字中自動擷取傷勢、違規、各項金額、折舊與背景欄位。"""
+    text = (req.text or "").strip()
+    if not text:
+        return {"extracted": {}}
+    return {"extracted": _extract_form_fields(text)}
+
+
 @app.post("/api/upload-text")
 async def upload_text(file: UploadFile = File(...)):
     """上傳案情文字檔（.txt / .docx / .pdf / .md），回傳純文字與自動擷取之結構化欄位供前端預填。"""
@@ -349,43 +453,7 @@ async def upload_text(file: UploadFile = File(...)):
     if not text:
         raise HTTPException(status_code=400, detail="檔案中未讀取到任何文字內容。")
 
-    feats = extract_features(text)
-    veh_parts = extract_vehicle_parts_labor(text)
-    extracted = {
-        "injury_level": feats.get("injury_level", 0),
-        "injury_level_name": INJURY_LEVEL_NAMES.get(int(feats.get("injury_level") or 0), ""),
-        "injury_terms": feats.get("injury_terms", []),
-        "hospital_days": feats.get("hospital_days", 0),
-        "surgery": bool(feats.get("surgery")),
-        "disability": bool(feats.get("disability")),
-        "has_criminal": bool(feats.get("has_criminal")),
-        "has_appraisal": bool(feats.get("has_appraisal")),
-        "claims_contributory": bool(feats.get("claims_contributory")),
-        "v_red_light": bool(feats.get("v_red_light")),
-        "v_drunk": bool(feats.get("v_drunk")),
-        "v_no_yield": bool(feats.get("v_no_yield")),
-        "claim_medical": int(feats.get("claim_medical") or 0),
-        "claim_future_medical": int(feats.get("claim_future_medical") or 0),
-        "claim_care": int(feats.get("claim_care") or 0),
-        "claim_transport": int(feats.get("claim_transport") or 0),
-        "claim_work_loss": int(feats.get("claim_work_loss") or 0),
-        "claim_labor_loss": int(feats.get("claim_labor_loss") or 0),
-        "claim_vehicle": int(feats.get("claim_vehicle") or 0),
-        "claim_funeral": int(feats.get("claim_funeral") or 0),
-        "claim_support": int(feats.get("claim_support") or 0),
-        "claim_consolation": int(feats.get("claim_consolation") or 0),
-        "claim_amount": int(feats.get("claim_amount") or 0),
-        "claim_vehicle_parts": veh_parts["claim_vehicle_parts"],
-        "claim_vehicle_labor": veh_parts["claim_vehicle_labor"],
-        "vehicle_age_years": veh_parts["vehicle_age_years"],
-        "vehicle_type": veh_parts["vehicle_type"],
-        "plaintiff_education": feats.get("plaintiff_education"),
-        "plaintiff_occupation": feats.get("plaintiff_occupation"),
-        "plaintiff_monthly_income": feats.get("plaintiff_monthly_income"),
-        "plaintiff_rest_months": feats.get("plaintiff_rest_months"),
-        "plaintiff_labor_loss_ratio": feats.get("plaintiff_labor_loss_ratio"),
-    }
-    return {"filename": filename, "text": text, "extracted": extracted}
+    return {"filename": filename, "text": text, "extracted": _extract_form_fields(text)}
 
 
 @app.post("/api/depreciation")

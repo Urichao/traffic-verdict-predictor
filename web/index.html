@@ -149,6 +149,19 @@ mark.win{background:var(--win-bg)}mark.lose{background:var(--lose-bg)}mark.att{b
 @keyframes pulse-focus{0%{box-shadow:0 0 0 0 rgba(47,102,144,.55)}70%{box-shadow:0 0 0 10px rgba(47,102,144,0)}100%{box-shadow:0 0 0 0 rgba(47,102,144,0)}}
 .field-flash{animation:pulse-focus 1.2s ease-out 2;border-color:var(--win)!important}
 
+/* 即時文字擷取自動帶入工具列與欄位提示 */
+.autofill-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;padding:7px 11px;background:var(--field);border:1px solid var(--line);border-radius:4px;font-size:13px}
+.autofill-toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--ink);user-select:none}
+.autofill-btn{font:500 13px var(--sans);padding:4px 11px;border-radius:4px;border:1px solid var(--win);background:var(--card);color:var(--win);cursor:pointer;white-space:nowrap}
+.autofill-btn:hover{background:var(--win);color:#fff}
+.extract-pill{display:none;margin-top:8px;padding:8px 11px;border-radius:4px;background:var(--win-bg);border:1px solid var(--line);border-left:3px solid var(--win);font-size:13px;line-height:1.6;color:var(--ink)}
+.extract-pill.show{display:block}
+.extract-tags{display:inline-flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.extract-tag{display:inline-block;padding:1px 7px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--ink)}
+.auto-filled{border-color:var(--win)!important;background:linear-gradient(0deg,var(--win-bg),var(--win-bg)),var(--card)}
+@keyframes autofill-glow{0%{box-shadow:0 0 0 0 rgba(47,102,144,.45)}100%{box-shadow:0 0 0 6px rgba(47,102,144,0)}}
+.auto-flash{animation:autofill-glow .7s ease-out 1}
+
 /* Item 6: 相似判例互動與原文檢視彈窗 */
 .case-title-btn{background:none;border:0;padding:0;font:700 15.5px var(--sans);color:var(--win);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .case-title-btn:hover{opacity:.8}
@@ -201,7 +214,15 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(2
       <label class="upload-btn" for="case-file">📂 上傳文字檔 (.txt / .docx / .pdf)</label>
       <input type="file" id="case-file" accept=".txt,.docx,.pdf,.md" hidden>
     </div>
-    <textarea id="text" placeholder="請描述車禍發生經過、雙方違規情形、原告傷勢與請求項目金額……（亦支援拖曳 .txt / .docx / .pdf 檔至此處）"></textarea>
+    <textarea id="text" placeholder="請描述車禍發生經過、雙方違規情形、原告傷勢與請求項目金額……輸入或貼上後將自動擷取傷勢與金額填入下方欄位（亦支援拖曳 .txt / .docx / .pdf 檔至此處）"></textarea>
+    <div class="autofill-bar">
+      <label class="autofill-toggle" title="開啟後，在上方輸入或貼上案情文字時會即時自動辨識並帶入下方欄位（不會覆蓋您手動修改過的欄位）">
+        <input type="checkbox" id="auto-extract-toggle" checked>
+        <span>輸入文字時即時自動帶入欄位</span>
+      </label>
+      <button type="button" class="autofill-btn" id="btn-extract-now">✨ 立即從內文擷取填入</button>
+    </div>
+    <div class="extract-pill" id="extract-status" aria-live="polite"></div>
     <div class="upload-msg" id="upload-msg"></div>
 
     <div class="panel">
@@ -363,7 +384,7 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(2
   </div>
 </dialog>
 
-<script src="./engine.js?v=20261208b"></script>
+<script src="./engine.js?v=20261208c"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -421,27 +442,111 @@ $("btn-cloud-key").onclick=()=>{
   location.reload();
 };
 
-// 傷勢膠囊切換
+let _isAutoFilling=false;
+let _extractTimer=null;
+let _extractSeq=0;
+
+// 傷勢膠囊切換（使用者手動點選時標記 manual，避免即時帶入覆蓋）
 document.querySelectorAll("#injury-chips .chip").forEach(el=>{
-  el.onclick=()=>el.classList.toggle("active");
+  el.onclick=()=>{
+    el.classList.toggle("active");
+    if(!_isAutoFilling){
+      el.dataset.manual="1";
+      delete el.dataset.autofilled;
+    }
+  };
+});
+
+// 追蹤使用者對表單欄位的手動編輯
+const FORM_VALUE_IDS=[
+  "injury_level","hospital_days","surgery",
+  "claim_medical","claim_future_medical","claim_care","claim_transport",
+  "claim_work_loss","claim_labor_loss","claim_vehicle","claim_funeral","claim_support",
+  "claim_consolation","claim_amount","insurance_deduction",
+  "vehicle_type","vehicle_age_years","claim_vehicle_parts","claim_vehicle_labor",
+  "plaintiff_education","plaintiff_occupation","plaintiff_monthly_income",
+  "plaintiff_rest_months","plaintiff_labor_loss_ratio"
+];
+const FORM_CHECK_IDS=[
+  "v_red_light","v_drunk","v_no_yield","claims_contributory","has_criminal","has_appraisal"
+];
+FORM_VALUE_IDS.forEach(id=>{
+  const el=$(id);
+  if(!el) return;
+  const markManual=()=>{
+    if(_isAutoFilling) return;
+    el.dataset.manual="1";
+    delete el.dataset.autofilled;
+    el.classList.remove("auto-filled");
+  };
+  el.addEventListener("input",markManual);
+  el.addEventListener("change",markManual);
+});
+FORM_CHECK_IDS.forEach(id=>{
+  const el=$(id);
+  if(!el) return;
+  el.addEventListener("change",()=>{
+    if(_isAutoFilling) return;
+    el.dataset.manual="1";
+    delete el.dataset.autofilled;
+  });
+});
+["adv-money","adv-bg"].forEach(id=>{
+  const el=$(id);
+  if(!el) return;
+  el.addEventListener("toggle",()=>{
+    if(!_isAutoFilling && !el.open) el.dataset.userClosed="1";
+    else if(!_isAutoFilling && el.open) delete el.dataset.userClosed;
+  });
 });
 
 function clearForm(){
-  [
-    "injury_level","hospital_days","surgery",
-    "claim_medical","claim_future_medical","claim_care","claim_transport",
-    "claim_work_loss","claim_labor_loss","claim_vehicle","claim_funeral","claim_support",
-    "claim_consolation","claim_amount","insurance_deduction",
-    "vehicle_age_years","claim_vehicle_parts","claim_vehicle_labor",
-    "plaintiff_education","plaintiff_occupation","plaintiff_monthly_income",
-    "plaintiff_rest_months","plaintiff_labor_loss_ratio"
-  ].forEach(id=>{if($(id)) $(id).value="";});
-  if($("vehicle_type")) $("vehicle_type").value="car";
-  if($("depreciation_method")) $("depreciation_method").value="declining_balance";
-  ["v_red_light","v_drunk","v_no_yield","claims_contributory","has_criminal","has_appraisal"].forEach(id=>$(id).checked=false);
-  document.querySelectorAll("#injury-chips .chip").forEach(c=>c.classList.remove("active"));
-  if($("dep-preview")) $("dep-preview").style.display="none";
-  if($("upload-msg")) $("upload-msg").textContent="";
+  if(_extractTimer){clearTimeout(_extractTimer); _extractTimer=null;}
+  _isAutoFilling=true;
+  try{
+    [
+      "injury_level","hospital_days","surgery",
+      "claim_medical","claim_future_medical","claim_care","claim_transport",
+      "claim_work_loss","claim_labor_loss","claim_vehicle","claim_funeral","claim_support",
+      "claim_consolation","claim_amount","insurance_deduction",
+      "vehicle_age_years","claim_vehicle_parts","claim_vehicle_labor",
+      "plaintiff_education","plaintiff_occupation","plaintiff_monthly_income",
+      "plaintiff_rest_months","plaintiff_labor_loss_ratio"
+    ].forEach(id=>{
+      const el=$(id);
+      if(!el) return;
+      el.value="";
+      delete el.dataset.manual;
+      delete el.dataset.autofilled;
+      delete el.dataset.auto;
+      el.classList.remove("auto-filled","auto-flash");
+    });
+    if($("vehicle_type")){
+      $("vehicle_type").value="car";
+      delete $("vehicle_type").dataset.manual;
+      delete $("vehicle_type").dataset.autofilled;
+      $("vehicle_type").classList.remove("auto-filled");
+    }
+    if($("depreciation_method")) $("depreciation_method").value="declining_balance";
+    FORM_CHECK_IDS.forEach(id=>{
+      const el=$(id);
+      if(!el) return;
+      el.checked=false;
+      delete el.dataset.manual;
+      delete el.dataset.autofilled;
+    });
+    document.querySelectorAll("#injury-chips .chip").forEach(c=>{
+      c.classList.remove("active");
+      delete c.dataset.manual;
+      delete c.dataset.autofilled;
+    });
+    ["adv-money","adv-bg"].forEach(id=>{if($(id)) delete $(id).dataset.userClosed;});
+    if($("dep-preview")) $("dep-preview").style.display="none";
+    if($("upload-msg")) $("upload-msg").textContent="";
+    if($("extract-status")){$("extract-status").textContent=""; $("extract-status").classList.remove("show");}
+  }finally{
+    _isAutoFilling=false;
+  }
 }
 $("clear-form").onclick=clearForm;
 
@@ -474,44 +579,225 @@ function updateDepreciationPreview(){
 });
 $("claim_vehicle").addEventListener("input",()=>{$("claim_vehicle").dataset.auto="0";});
 
-// 上傳文字檔並自動填表（支援 .txt / .docx / .pdf）
-function applyExtractedToForm(ex){
-  if(!ex) return 0;
-  let filled=0;
-  const setIf=(id,val)=>{if(val!==undefined && val!==null && val!=="" && val!==0 && $(id)){$(id).value=val; filled++;}};
-  if(ex.injury_level>0){$("injury_level").value=String(ex.injury_level); filled++;}
-  setIf("hospital_days",ex.hospital_days);
-  if(ex.surgery){$("surgery").value="true"; filled++;}
-  if(Array.isArray(ex.injury_terms) && ex.injury_terms.length){
-    document.querySelectorAll("#injury-chips .chip").forEach(c=>{
-      if(ex.injury_terms.includes(c.dataset.term)) c.classList.add("active");
-    });
-  }
-  ["v_red_light","v_drunk","v_no_yield","claims_contributory","has_criminal","has_appraisal"].forEach(id=>{
-    if(ex[id] && $(id)){$(id).checked=true; filled++;}
-  });
-  [
-    "claim_medical","claim_future_medical","claim_care","claim_transport",
-    "claim_work_loss","claim_labor_loss","claim_vehicle","claim_funeral",
-    "claim_support","claim_consolation","claim_amount",
-    "claim_vehicle_parts","claim_vehicle_labor","vehicle_age_years",
-    "plaintiff_education","plaintiff_occupation","plaintiff_monthly_income","plaintiff_rest_months"
-  ].forEach(k=>setIf(k,ex[k]));
-  if(ex.vehicle_type && $("vehicle_type")) $("vehicle_type").value=ex.vehicle_type;
-  if(ex.plaintiff_labor_loss_ratio>0){
-    $("plaintiff_labor_loss_ratio").value=Number((ex.plaintiff_labor_loss_ratio*100).toFixed(1));
-    filled++;
-  }
-  if(ex.claim_vehicle_parts || ex.claim_vehicle_labor || ex.claim_future_medical || ex.claim_transport || ex.claim_labor_loss){
-    $("adv-money").open=true;
-    updateDepreciationPreview();
-  }
-  if(ex.plaintiff_education || ex.plaintiff_occupation || ex.plaintiff_monthly_income || ex.plaintiff_rest_months || ex.plaintiff_labor_loss_ratio){
-    $("adv-bg").open=true;
-  }
-  return filled;
+// 將擷取結果智慧填入表單（force=true 會覆蓋手動欄位；force=false 僅更新空白或先前自動帶入欄位）
+const INJURY_LV_LABEL={"0":"無傷／僅財損","1":"輕傷（擦挫傷）","2":"中度（骨折等）","3":"重傷","4":"死亡"};
+const MONEY_TAG_LABEL={
+  claim_medical:"醫療",claim_care:"看護",claim_work_loss:"工作損失",
+  claim_vehicle:"修車",claim_consolation:"慰撫金",claim_amount:"總額",
+  claim_future_medical:"後續醫療",claim_transport:"交通費",
+  claim_labor_loss:"勞動力減損",claim_funeral:"殯葬費",claim_support:"扶養費",
+  insurance_deduction:"強制險扣除"
+};
+const CHECK_TAG_LABEL={
+  v_red_light:"闖紅燈",v_drunk:"酒駕",v_no_yield:"未禮讓",
+  claims_contributory:"與有過失",has_criminal:"刑事有罪",has_appraisal:"車鑑會鑑定"
+};
+
+function flashAutoField(el){
+  if(!el) return;
+  el.classList.remove("auto-flash");
+  void el.offsetWidth;
+  el.classList.add("auto-flash");
 }
 
+function applyExtractedToForm(ex, opts={}){
+  if(!ex) return {filled:0, summary:[]};
+  const force=Boolean(opts.force);
+  const summary=[];
+  let filled=0;
+
+  _isAutoFilling=true;
+  try{
+    const setVal=(id,val,tagText)=>{
+      const el=$(id);
+      if(!el) return false;
+      const hasVal=val!==undefined && val!==null && val!=="" && val!==0;
+      if(!force && el.dataset.manual==="1") return false;
+      if(hasVal){
+        const nextStr=String(val);
+        const changed=el.value!==nextStr;
+        if(force || !el.value || el.dataset.autofilled==="1" || (id==="vehicle_type" && el.value==="car")){
+          el.value=nextStr;
+          el.dataset.autofilled="1";
+          delete el.dataset.manual;
+          el.classList.add("auto-filled");
+          if(changed) flashAutoField(el);
+          filled++;
+          if(tagText) summary.push(tagText);
+          return true;
+        }
+      }else if(el.dataset.autofilled==="1" || force){
+        const defVal=id==="vehicle_type"?"car":"";
+        if(el.value!==defVal){
+          el.value=defVal;
+        }
+        delete el.dataset.autofilled;
+        if(force) delete el.dataset.manual;
+        el.classList.remove("auto-filled","auto-flash");
+      }
+      return false;
+    };
+
+    // 1. 傷勢等級（支援 0=明確僅財損 與 1~4 傷勢）
+    if(ex.injury_level>0){
+      setVal("injury_level",String(ex.injury_level),`傷勢：${INJURY_LV_LABEL[String(ex.injury_level)]||ex.injury_level}`);
+    }else if(ex.explicit_no_injury){
+      setVal("injury_level","0","傷勢：無傷／僅財損");
+    }else{
+      setVal("injury_level","");
+    }
+
+    // 2. 住院天數與手術
+    setVal("hospital_days",ex.hospital_days>0?ex.hospital_days:null,ex.hospital_days>0?`住院 ${ex.hospital_days} 日`:null);
+    const surgVal=ex.surgery_explicit===true||ex.surgery?"true":(ex.surgery_explicit===false?"false":"");
+    setVal("surgery",surgVal,surgVal==="true"?"手術治療":(surgVal==="false"?"無須手術":null));
+
+    // 3. 常見傷勢膠囊
+    const chipTargets=new Set(Array.isArray(ex.injury_chips)&&ex.injury_chips.length?ex.injury_chips:(ex.injury_terms||[]));
+    document.querySelectorAll("#injury-chips .chip").forEach(c=>{
+      if(!force && c.dataset.manual==="1") return;
+      if(chipTargets.has(c.dataset.term)){
+        if(!c.classList.contains("active")) flashAutoField(c);
+        c.classList.add("active");
+        c.dataset.autofilled="1";
+        delete c.dataset.manual;
+      }else if(c.dataset.autofilled==="1" || force){
+        c.classList.remove("active");
+        delete c.dataset.autofilled;
+        if(force) delete c.dataset.manual;
+      }
+    });
+
+    // 4. 關鍵事實與違規勾選
+    FORM_CHECK_IDS.forEach(id=>{
+      const el=$(id);
+      if(!el) return;
+      if(!force && el.dataset.manual==="1") return;
+      if(ex[id]){
+        if(!el.checked || force) filled++;
+        el.checked=true;
+        el.dataset.autofilled="1";
+        delete el.dataset.manual;
+        if(CHECK_TAG_LABEL[id]) summary.push(CHECK_TAG_LABEL[id]);
+      }else if(el.dataset.autofilled==="1" || force){
+        el.checked=false;
+        delete el.dataset.autofilled;
+        if(force) delete el.dataset.manual;
+      }
+    });
+
+    // 5. 各項金額與保險扣除
+    [
+      "claim_medical","claim_care","claim_work_loss","claim_vehicle",
+      "claim_consolation","claim_amount","claim_future_medical",
+      "claim_transport","claim_labor_loss","claim_funeral","claim_support",
+      "insurance_deduction"
+    ].forEach(k=>{
+      const v=Number(ex[k]||0);
+      setVal(k,v>0?v:null,v>0&&MONEY_TAG_LABEL[k]?`${MONEY_TAG_LABEL[k]} $${fmt(v)}`:null);
+    });
+
+    // 6. 車輛折舊欄位
+    setVal("vehicle_type",ex.vehicle_type||null,null);
+    setVal("vehicle_age_years",ex.vehicle_age_years>0?ex.vehicle_age_years:null,ex.vehicle_age_years>0?`車齡 ${ex.vehicle_age_years} 年`:null);
+    setVal("claim_vehicle_parts",ex.claim_vehicle_parts>0?ex.claim_vehicle_parts:null,ex.claim_vehicle_parts>0?`零件 $${fmt(ex.claim_vehicle_parts)}`:null);
+    setVal("claim_vehicle_labor",ex.claim_vehicle_labor>0?ex.claim_vehicle_labor:null,ex.claim_vehicle_labor>0?`工資 $${fmt(ex.claim_vehicle_labor)}`:null);
+
+    // 7. 當事人背景與休養情形
+    setVal("plaintiff_education",ex.plaintiff_education||null,ex.plaintiff_education?`學歷：${ex.plaintiff_education}`:null);
+    setVal("plaintiff_occupation",ex.plaintiff_occupation||null,ex.plaintiff_occupation?`職業：${ex.plaintiff_occupation}`:null);
+    setVal("plaintiff_monthly_income",ex.plaintiff_monthly_income>0?ex.plaintiff_monthly_income:null,ex.plaintiff_monthly_income>0?`月薪 $${fmt(ex.plaintiff_monthly_income)}`:null);
+    setVal("plaintiff_rest_months",ex.plaintiff_rest_months>0?ex.plaintiff_rest_months:null,ex.plaintiff_rest_months>0?`休養 ${ex.plaintiff_rest_months} 個月`:null);
+    const laborPct=ex.plaintiff_labor_loss_ratio>0?Number((ex.plaintiff_labor_loss_ratio*100).toFixed(1)):null;
+    setVal("plaintiff_labor_loss_ratio",laborPct,laborPct?`失能 ${laborPct}%`:null);
+
+    // 8. 若有進階折舊／保險／背景欄位，自動展開對應區塊並更新折舊預覽
+    const hasAdvMoney=Boolean(
+      ex.claim_vehicle_parts || ex.claim_vehicle_labor || ex.vehicle_age_years ||
+      ex.insurance_deduction || ex.claim_future_medical || ex.claim_transport ||
+      ex.claim_labor_loss || ex.claim_funeral || ex.claim_support
+    );
+    if(hasAdvMoney && (force || !$("adv-money").dataset.userClosed)){
+      $("adv-money").open=true;
+    }
+    updateDepreciationPreview();
+
+    const hasAdvBg=Boolean(
+      ex.plaintiff_education || ex.plaintiff_occupation || ex.plaintiff_monthly_income ||
+      ex.plaintiff_rest_months || ex.plaintiff_labor_loss_ratio
+    );
+    if(hasAdvBg && (force || !$("adv-bg").dataset.userClosed)){
+      $("adv-bg").open=true;
+    }
+  }finally{
+    _isAutoFilling=false;
+  }
+
+  return {filled, summary};
+}
+
+function renderExtractStatus(res, opts={}){
+  const box=$("extract-status");
+  if(!box) return;
+  const txt=$("text").value.trim();
+  if(!txt){
+    box.innerHTML="";
+    box.classList.remove("show");
+    return;
+  }
+  if(!res || !res.summary.length){
+    if(opts.explicit){
+      box.innerHTML="未在內文中偵測到明確的傷勢或金額數字，您仍可直接於下方手動填寫或直接點擊「開始預測與分析」。";
+      box.classList.add("show");
+    }else{
+      box.innerHTML="";
+      box.classList.remove("show");
+    }
+    return;
+  }
+  const tags=res.summary.slice(0,12).map(s=>`<span class="extract-tag">${esc(s)}</span>`).join("");
+  const more=res.summary.length>12?`<span class="extract-tag">…共 ${res.summary.length} 項</span>`:"";
+  box.innerHTML=`<div><b>✨ 已從內文自動帶入 ${res.summary.length} 項欄位</b>（若與實際不符可直接修改下方欄位，系統會保留您的手動修改）</div><div class="extract-tags">${tags}${more}</div>`;
+  box.classList.add("show");
+}
+
+async function runAutoExtract(opts={}){
+  const force=Boolean(opts.force);
+  const explicit=Boolean(opts.explicit);
+  const txt=$("text").value.trim();
+  if(!txt){
+    if(force) clearForm();
+    else applyExtractedToForm({}, {force:false});
+    renderExtractStatus(null);
+    return;
+  }
+  // 1. 前端即時規則擷取（0ms 零延遲）
+  const localEx=window.StaticVerdictEngine.extractClientFeatures(txt);
+  const localRes=applyExtractedToForm(localEx, {force});
+  renderExtractStatus(localRes, {explicit});
+
+  // 2. 若本機 FastAPI 後端連線中，再以 Python 深度規則精準同步
+  if(backendOnline){
+    const seq=++_extractSeq;
+    try{
+      const r=await fetch("/api/extract",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({text:txt})
+      });
+      if(!r.ok || seq!==_extractSeq) return;
+      const data=await r.json();
+      if(data && data.extracted){
+        const pyRes=applyExtractedToForm(data.extracted, {force});
+        renderExtractStatus(pyRes, {explicit});
+      }
+    }catch(_){}
+  }
+}
+
+$("btn-extract-now").onclick=()=>runAutoExtract({force:true, explicit:true});
+
+// 上傳文字檔並自動填表（支援 .txt / .docx / .pdf）
 async function handleUploadedFile(file){
   if(!file) return;
   $("err").textContent="";
@@ -525,8 +811,9 @@ async function handleUploadedFile(file){
       if(!res.ok) throw new Error(data.detail||res.status);
       clearForm();
       $("text").value=data.text;
-      const n=applyExtractedToForm(data.extracted);
-      $("upload-msg").textContent=`已匯入「${data.filename}」（共 ${data.text.length} 字），自動偵測並帶入 ${n} 項欄位，您仍可手動微調。`;
+      const r=applyExtractedToForm(data.extracted, {force:true});
+      renderExtractStatus(r, {explicit:false});
+      $("upload-msg").textContent=`已匯入「${data.filename}」（共 ${data.text.length} 字），自動偵測並帶入 ${r.filled} 項欄位，您仍可手動微調。`;
     }else{
       const lower=file.name.toLowerCase();
       if(!lower.endsWith(".txt") && !lower.endsWith(".md")){
@@ -536,8 +823,9 @@ async function handleUploadedFile(file){
       clearForm();
       $("text").value=txt.trim();
       const ex=window.StaticVerdictEngine.extractClientFeatures(txt);
-      const n=applyExtractedToForm(ex);
-      $("upload-msg").textContent=`已匯入「${file.name}」（共 ${txt.length} 字），自動帶入 ${n} 項欄位。`;
+      const r=applyExtractedToForm(ex, {force:true});
+      renderExtractStatus(r, {explicit:false});
+      $("upload-msg").textContent=`已匯入「${file.name}」（共 ${txt.length} 字），自動帶入 ${r.filled} 項欄位。`;
     }
   }catch(e){
     $("upload-msg").textContent="";
@@ -547,6 +835,16 @@ async function handleUploadedFile(file){
 
 $("case-file").onchange=e=>{handleUploadedFile(e.target.files?.[0]); e.target.value="";};
 const ta=$("text");
+ta.addEventListener("input",()=>{
+  if(!$("auto-extract-toggle")?.checked) return;
+  if(_extractTimer) clearTimeout(_extractTimer);
+  _extractTimer=setTimeout(()=>runAutoExtract({force:false}),420);
+});
+ta.addEventListener("paste",()=>{
+  if(!$("auto-extract-toggle")?.checked) return;
+  if(_extractTimer) clearTimeout(_extractTimer);
+  _extractTimer=setTimeout(()=>runAutoExtract({force:false}),60);
+});
 ta.addEventListener("dragover",e=>{e.preventDefault(); ta.classList.add("dragover");});
 ta.addEventListener("dragleave",()=>ta.classList.remove("dragover"));
 ta.addEventListener("drop",e=>{
@@ -559,15 +857,21 @@ document.querySelectorAll("[data-sample]").forEach(btn=>{
   btn.onclick=()=>{
     const s=SAMPLES[Number(btn.dataset.sample)];
     clearForm();
-    $("text").value=s.text;
-    $("injury_level").value=s.injury_level;
-    $("hospital_days").value=s.hospital_days;
-    $("surgery").value=s.surgery;
-    document.querySelectorAll("#injury-chips .chip").forEach(c=>{
-      if(s.terms.includes(c.dataset.term)) c.classList.add("active");
-    });
-    Object.entries(s.checks).forEach(([k,v])=>{if($(k)) $(k).checked=v;});
-    Object.entries(s.amounts).forEach(([k,v])=>{if($(k)&&v) $(k).value=v;});
+    _isAutoFilling=true;
+    try{
+      $("text").value=s.text;
+      const setSample=(id,v)=>{if($(id)&&v!==undefined&&v!==null&&v!==""){$(id).value=v; $(id).dataset.autofilled="1";}};
+      setSample("injury_level",s.injury_level);
+      setSample("hospital_days",s.hospital_days||"");
+      setSample("surgery",s.surgery);
+      document.querySelectorAll("#injury-chips .chip").forEach(c=>{
+        if(s.terms.includes(c.dataset.term)){c.classList.add("active"); c.dataset.autofilled="1";}
+      });
+      Object.entries(s.checks).forEach(([k,v])=>{if($(k)){$(k).checked=v; if(v) $(k).dataset.autofilled="1";}});
+      Object.entries(s.amounts).forEach(([k,v])=>{if($(k)&&v){$(k).value=v; $(k).dataset.autofilled="1";}});
+    }finally{
+      _isAutoFilling=false;
+    }
   };
 });
 
