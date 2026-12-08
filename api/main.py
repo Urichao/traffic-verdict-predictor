@@ -223,33 +223,27 @@ def _build_enriched_prompt(
     sim_list: list[dict[str, Any]],
     depreciation: dict[str, Any] | None,
 ) -> str:
-    base = build_rag_prompt(req.text, pred["structured"], pred, pred["factors"], sim_list)
-    extra_lines: list[str] = []
+    st = dict(pred["structured"])
     if depreciation and depreciation.get("applied"):
-        extra_lines.append(
-            f"【車損折舊試算】{depreciation['formula_note']}"
+        st["depreciation_result"] = (
+            f"{depreciation['formula_note']}"
             f"原請求修車 {depreciation['original_total']:,} 元（零件 {depreciation['parts_original']:,}＋工資 {depreciation['labor_original']:,}），"
             f"折舊後預估核准 {depreciation['approved_total']:,} 元（扣除折舊 {depreciation['deducted_amount']:,} 元）。"
         )
+    if req.plaintiff_education:
+        st["plaintiff_education"] = req.plaintiff_education
+    if req.plaintiff_occupation:
+        st["plaintiff_occupation"] = req.plaintiff_occupation
+    if req.plaintiff_monthly_income is not None:
+        st["plaintiff_monthly_income"] = req.plaintiff_monthly_income
+
+    base = build_rag_prompt(req.text, st, pred, pred["factors"], sim_list)
+    extra_lines: list[str] = []
     if (req.insurance_deduction or 0) > 0:
         extra_lines.append(f"【保險理賠扣除】已領強制險／保險理賠 {int(req.insurance_deduction):,} 元（依法應自總判賠金額中扣除）。")
-
-    st = pred["structured"]
-    edu = req.plaintiff_education or st.get("plaintiff_education")
-    occ = req.plaintiff_occupation or st.get("plaintiff_occupation")
-    inc = req.plaintiff_monthly_income if req.plaintiff_monthly_income is not None else st.get("plaintiff_monthly_income")
     rest = req.plaintiff_rest_months if req.plaintiff_rest_months is not None else st.get("plaintiff_rest_months")
-    bg_parts = []
-    if edu:
-        bg_parts.append(f"學歷：{edu}")
-    if occ:
-        bg_parts.append(f"職業：{occ}")
-    if inc:
-        bg_parts.append(f"月收入：{int(inc):,}元")
     if rest:
-        bg_parts.append(f"醫囑休養：{rest}個月")
-    if bg_parts:
-        extra_lines.append("【原告背景與休養情形（供慰撫金審酌）】" + "、".join(bg_parts))
+        extra_lines.append(f"【醫囑休養期間】{rest} 個月。")
 
     if not extra_lines:
         return base
