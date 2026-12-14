@@ -478,6 +478,134 @@
     return exps.map((e) => e / sumExp);
   }
 
+  function traceTreeJs(node, x, featNames, featureMeta) {
+    const steps = [];
+    let cur = node;
+    while (Array.isArray(cur)) {
+      const fidx = cur[0];
+      const thr = cur[1];
+      const fname = featNames[fidx] || `f${fidx}`;
+      const val = x[fidx];
+      const isNan = Number.isNaN(val);
+      const goLeft = isNan && cur.length > 4 ? Boolean(cur[4]) : (val || 0) <= thr;
+      const op = isNan ? (goLeft ? "缺值→左" : "缺值→右") : (goLeft ? "≤" : ">");
+      const meta = featureMeta && featureMeta[fname];
+      const label = meta ? meta[0] : (fname.startsWith("text_svd_") ? `案情語意 SVD#${Number(fname.split("_").pop()) + 1}` : fname);
+      steps.push({
+        feature: fname,
+        label,
+        value: isNan ? null : Number(Number(val).toFixed(4)),
+        threshold: Number(Number(thr).toFixed(4)),
+        go_left: goLeft,
+        op,
+        gain: 0,
+        svd_hint: "",
+      });
+      cur = goLeft ? cur[2] : cur[3];
+    }
+    return { steps, leaf: Number(cur) };
+  }
+
+  function buildDecisionTraceJs(bundle, x, predLabel, predRatio, predFault, predConsol) {
+    const numCols = bundle.numeric_features || [];
+    const svdDim = Number(bundle.text_svd_dim || 16);
+    const featNames = [...numCols, ...Array.from({ length: svdDim }, (_, i) => `text_svd_${i}`)];
+    const classes = bundle.classes || ["原告勝訴", "原告敗訴", "部分勝訴"];
+    const nCls = classes.length;
+    const clfTrees = bundle.clf_trees || [];
+    const nIters = Math.floor(clfTrees.length / Math.max(1, nCls));
+    const sampleSet = new Set([1, 5, 10, 20, 30, 45, 60, 80, 100, nIters].filter((v) => v >= 1 && v <= nIters));
+    const cum = new Array(nCls).fill(0);
+    const curve = [];
+    const predCidx = Math.max(0, classes.indexOf(predLabel));
+    let bestClf = null;
+
+    for (let it = 0; it < nIters; it++) {
+      for (let ci = 0; ci < nCls; ci++) {
+        const t = clfTrees[it * nCls + ci];
+        const tr = traceTreeJs(t, x, featNames, bundle.feature_meta);
+        cum[ci] += tr.leaf;
+        if (ci === predCidx && it >= 1 && tr.steps.length >= 2) {
+          const sc = tr.leaf > 0 ? tr.leaf : Math.abs(tr.leaf) * 0.25;
+          if (!bestClf || sc > bestClf._sc) {
+            bestClf = { _sc: sc, iter: it + 1, leaf: Number(tr.leaf.toFixed(4)), steps: tr.steps };
+          }
+        }
+      }
+      if (sampleSet.has(it + 1)) {
+        const maxV = Math.max(...cum);
+        const exps = cum.map((v) => Math.exp(v - maxV));
+        const s = exps.reduce((a, b) => a + b, 0) || 1;
+        const probs = {};
+        for (let i = 0; i < nCls; i++) probs[classes[i]] = Number(((exps[i] / s) * 100).toFixed(1));
+        curve.push({ iter: it + 1, probs });
+      }
+    }
+    if (!bestClf && clfTrees.length) {
+      const tr0 = traceTreeJs(clfTrees[predCidx], x, featNames, bundle.feature_meta);
+      bestClf = { iter: 1, leaf: Number(tr0.leaf.toFixed(4)), steps: tr0.steps };
+    }
+    if (bestClf) delete bestClf._sc;
+
+    const pickReg = (trees, preferFirst) => {
+      if (!trees || !trees.length) return { iter: 0, leaf: 0, base: 0, steps: [] };
+      const t0 = traceTreeJs(trees[0], x, featNames, bundle.feature_meta);
+      if (preferFirst || trees.length === 1) {
+        return { iter: 1, leaf: Number(t0.leaf.toFixed(4)), base: Number(t0.leaf.toFixed(4)), steps: t0.steps };
+      }
+      let best = { iter: 1, leaf: Number(t0.leaf.toFixed(4)), base: Number(t0.leaf.toFixed(4)), steps: t0.steps, _abs: -1 };
+      for (let i = 1; i < trees.length; i++) {
+        const tr = traceTreeJs(trees[i], x, featNames, bundle.feature_meta);
+        if (tr.steps.length >= 2 && Math.abs(tr.leaf) > best._abs) {
+          best = { iter: i + 1, leaf: Number(tr.leaf.toFixed(4)), base: Number(t0.leaf.toFixed(4)), steps: tr.steps, _abs: Math.abs(tr.leaf) };
+        }
+      }
+      delete best._abs;
+      return best;
+    };
+
+    const ratioTree = pickReg(bundle.ratio_trees, false);
+    const faultTree = pickReg(bundle.fault_trees, true);
+    const consolTree = pickReg(bundle.consol_trees, true);
+    const isLog = bundle.consolation_target_transform === "log1p";
+
+    return {
+      num_trees: {
+        clf: clfTrees.length,
+        clf_iters: nIters,
+        ratio: (bundle.ratio_trees || []).length,
+        fault: (bundle.fault_trees || []).length,
+        consol: (bundle.consol_trees || []).length,
+      },
+      clf_curve: curve,
+      trees: {
+        clf: {
+          ...(bestClf || { iter: 1, leaf: 0, steps: [] }),
+          target_label: predLabel,
+          leaf_display: `${(bestClf?.leaf || 0) >= 0 ? "+" : ""}${(bestClf?.leaf || 0).toFixed(4)}`,
+          leaf_sub: `投票推向「${predLabel}」`,
+        },
+        ratio: {
+          ...ratioTree,
+          leaf_display: `${ratioTree.leaf >= 0 ? "+" : ""}${(ratioTree.leaf * 100).toFixed(1)}%`,
+          leaf_sub: `${(bundle.ratio_trees || []).length} 樹累計 ${Math.round(predRatio * 100)}%`,
+          base_pct: Number((ratioTree.base * 100).toFixed(1)),
+        },
+        fault: {
+          ...faultTree,
+          leaf_display: `${faultTree.leaf >= 0 ? "+" : ""}${(faultTree.leaf * 100).toFixed(1)}%`,
+          leaf_sub: `${(bundle.fault_trees || []).length} 樹累計 ${Math.round(predFault * 100)}%`,
+        },
+        consol: {
+          ...consolTree,
+          transform: bundle.consolation_target_transform || "identity",
+          leaf_display: isLog ? consolTree.leaf.toFixed(2) : `$${Math.round(consolTree.leaf).toLocaleString("zh-TW")}`,
+          leaf_sub: `${(bundle.consol_trees || []).length} 樹還原 $${Number(predConsol || 0).toLocaleString("zh-TW")}`,
+        },
+      },
+    };
+  }
+
   function computeSentences(text, wordScores) {
     const raw = (text || "").split(/[。；！？\n]+/).map((s) => s.trim()).filter((s) => s.length >= 3).slice(0, 25);
     if (!raw.length) return [];
@@ -746,13 +874,11 @@
   }
 
   function getCloudApiKey() {
-    const localKey = (global.localStorage && global.localStorage.getItem("CLOUD_GEMMA_KEY")) || "";
-    if (localKey.trim()) return localKey.trim();
-    if (_bundle && _bundle.cloud_key_b64) {
-      try {
-        return atob(_bundle.cloud_key_b64).trim();
-      } catch (_) {}
-    }
+    try {
+      if (global.localStorage) global.localStorage.removeItem("CLOUD_GEMMA_KEY");
+    } catch (_) {}
+    const sessionKey = (global.sessionStorage && global.sessionStorage.getItem("CLOUD_GEMMA_KEY")) || "";
+    if (sessionKey.trim()) return sessionKey.trim();
     return "";
   }
 
@@ -886,11 +1012,11 @@
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 24000) : null;
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse`;
         const genCfg = _buildThinkingConfig(modelName, 2048);
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -1124,6 +1250,17 @@
       disability: Boolean(feats.disability),
       has_criminal: Boolean(feats.has_criminal),
       has_appraisal: Boolean(feats.has_appraisal),
+      claims_contributory: Boolean(feats.claims_contributory),
+      v_red_light: Boolean(feats.v_red_light),
+      v_drunk: Boolean(feats.v_drunk),
+      v_no_yield: Boolean(feats.v_no_yield),
+      v_speeding: Boolean(feats.v_speeding),
+      defendant_absent: Boolean(feats.defendant_absent),
+      settled_or_no_fault: Boolean(feats.settled_or_no_fault),
+      veh_motorcycle: Boolean(feats.veh_motorcycle),
+      veh_car: Boolean(feats.veh_car),
+      veh_truck: Boolean(feats.veh_truck),
+      pedestrian: Boolean(feats.pedestrian),
       claim_amount: claimAmt,
       claim_medical: feats.claim_medical || 0,
       claim_future_medical: feats.claim_future_medical || 0,
@@ -1183,6 +1320,7 @@
       factors: topFactors,
       sentence_scores: sentenceScores,
       similar,
+      decision_trace: buildDecisionTraceJs(bundle, x, label, predRatio, predFault, predConsol),
       metrics: bundle.metrics,
       elapsed_ms: Math.max(12, Math.round(performance.now() - t0)),
       source: "static-cloud",
@@ -1377,7 +1515,7 @@
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 14000) : null;
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
         const genCfg = _buildThinkingConfig(modelName, 700);
         genCfg.temperature = 0.0;
         if (modelName.startsWith("gemini-3") || modelName.startsWith("gemini-4")) {
@@ -1385,7 +1523,7 @@
         }
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],

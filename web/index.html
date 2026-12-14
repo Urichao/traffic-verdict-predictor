@@ -6,7 +6,7 @@
 <title>智慧司法判決預測與可解釋案例分析系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" integrity="sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfoAmONbzkgYPzR" crossorigin="anonymous" defer></script>
 <style>
 /* Basecoat / shadcn + Tabler 融合設計系統變數（支援日間專業／夜間深色一鍵切換） */
 :root{
@@ -342,20 +342,74 @@ details.adv[open] summary{margin-bottom:14px;padding-bottom:12px;border-bottom:1
   border:1px solid var(--line);font-size:14px;line-height:1.7;
 }
 
-/* 智慧缺漏引導（寬鬆直向卡片，避免文字擠成窄欄） */
-.hints-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
-@media (max-width:440px){.hints-wrap{grid-template-columns:1fr}}
+/* 智慧缺漏引導：右側浮動可收縮抽屜欄（主分析頁維持 100% 全寬） */
+.hints-drawer{
+  position:fixed;right:0;top:92px;z-index:85;display:flex;align-items:flex-start;
+  pointer-events:none;transition:transform .24s cubic-bezier(.22,1,.36,1);
+  transform:translateX(316px);
+}
+.hints-drawer.open{transform:translateX(0)}
+.hints-drawer[hidden]{display:none!important}
+.hints-drawer-tab{
+  pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:12px 9px;border:1px solid var(--line-strong);border-right:0;
+  border-radius:10px 0 0 10px;background:var(--card);color:var(--ink);
+  box-shadow:-4px 4px 18px rgba(15,23,42,.18);cursor:pointer;
+  transition:background .15s,border-color .15s;
+}
+.hints-drawer-tab:hover{background:var(--subtle);border-color:var(--primary)}
+.hints-drawer-tab .ico{width:16px;height:16px;color:var(--part)}
+.hints-tab-text{
+  writing-mode:vertical-rl;font:700 12.5px/1.1 var(--sans);letter-spacing:.08em;color:var(--ink);
+}
+.hints-tab-badge{
+  min-width:20px;height:20px;padding:0 5px;border-radius:999px;
+  background:var(--part);color:#fff;font:800 11px/20px var(--sans);text-align:center;
+  font-variant-numeric:tabular-nums;
+}
+.hints-tab-chev{width:14px;height:14px;color:var(--mute);transition:transform .22s}
+.hints-drawer.open .hints-tab-chev{transform:rotate(180deg)}
+.hints-drawer-panel{
+  pointer-events:auto;width:316px;max-height:calc(100vh - 116px);
+  display:flex;flex-direction:column;
+  background:var(--card);border:1px solid var(--line-strong);border-right:0;
+  border-radius:0 0 0 12px;box-shadow:-8px 12px 32px rgba(15,23,42,.26);
+  overflow:hidden;
+}
+.hints-aside-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:11px 14px;border-bottom:1px solid var(--line);background:var(--subtle);flex-shrink:0;
+}
+.hints-aside-title{display:inline-flex;align-items:center;gap:6px;font:700 13.5px var(--sans);color:var(--ink)}
+.hints-aside-title .ico{width:15px;height:15px;color:var(--part)}
+.hints-aside-count{
+  font:700 11px var(--sans);padding:1px 7px;border-radius:999px;
+  background:var(--part-bg);color:var(--part);
+}
+.hints-wrap{
+  display:flex;flex-direction:column;gap:8px;padding:11px 12px 13px;
+  overflow-y:auto;scrollbar-width:thin;
+}
 .hint-item{
-  display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:12px;
-  background:var(--subtle);border:1px solid var(--line);border-left:3.5px solid var(--primary);
-  border-radius:var(--radius-sm);padding:16px 18px;
+  display:flex;flex-direction:column;align-items:flex-start;gap:7px;
+  background:var(--subtle);border:1px solid var(--line);border-left:3px solid var(--primary);
+  border-radius:var(--radius-sm);padding:9px 11px;
 }
 .hint-item.warn{border-left-color:var(--part)}
 .hint-item.tip{border-left-color:var(--mute)}
 .hint-body{width:100%}
-.hint-body b{display:block;font-size:14.5px;line-height:1.45;color:var(--ink);margin-bottom:6px}
-.hint-body span{font-size:13.5px;color:var(--mute);line-height:1.65;display:block}
-.hint-actions{width:100%;display:flex;justify-content:flex-end;padding-top:4px}
+.hint-body b{display:block;font-size:12.5px;line-height:1.4;color:var(--ink);margin-bottom:3px}
+.hint-body span{
+  font-size:11.5px;color:var(--mute);line-height:1.5;display:-webkit-box;
+  -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+}
+.hint-actions{width:100%;display:flex;justify-content:flex-end}
+.hint-actions .btn-outline{padding:3px 9px;font-size:11.5px;gap:4px}
+.hint-actions .btn-outline .ico{width:12px;height:12px}
+@media (max-width:640px){
+  .hints-drawer{top:auto;bottom:16px;transform:translateX(min(296px,84vw))}
+  .hints-drawer-panel{width:min(296px,84vw);max-height:62vh;border-radius:12px 0 0 12px}
+}
 
 /* Gemma LLM 報告卡片 */
 .llm-box{
@@ -465,6 +519,116 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.58);backdrop-filter:blur(3
   display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
   padding:14px 18px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
 }
+
+/* 橫向單根金額比例分配直線圖 */
+.alloc-bar-wrap{margin-top:6px}
+.alloc-track{
+  display:flex;width:100%;height:42px;border-radius:10px;overflow:hidden;
+  background:var(--subtle);border:1px solid var(--line);gap:2px;padding:2px;
+}
+.alloc-seg{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  min-width:6px;border-radius:7px;color:#fff;font:700 12.5px var(--sans);
+  font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;padding:0 6px;
+  cursor:pointer;transition:filter .15s,transform .15s;
+}
+.alloc-seg:hover{filter:brightness(1.08);transform:scaleY(1.04)}
+.alloc-seg.seg-net{background:#0f766e}
+.alloc-seg.seg-ins{background:#0284c7}
+.alloc-seg.seg-dep{background:#6366f1}
+.alloc-seg.seg-consol{background:#d97706}
+.alloc-seg.seg-cut{background:#e11d48}
+.alloc-bar-label{
+  display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;
+  margin-bottom:8px;font-size:13px;color:var(--mute);
+}
+.alloc-bar-label b{color:var(--ink);font-size:15px}
+.alloc-legend{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));
+  gap:10px;margin-top:12px;
+}
+.alloc-leg-item{
+  display:flex;align-items:flex-start;gap:9px;padding:10px 12px;
+  background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius-sm);
+}
+.alloc-dot{width:11px;height:11px;border-radius:3px;flex-shrink:0;margin-top:4px}
+.alloc-leg-body{min-width:0;flex:1}
+.alloc-leg-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;font-weight:700;color:var(--ink)}
+.alloc-leg-amt{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}
+.alloc-leg-sub{font-size:12px;color:var(--mute);margin-top:2px;line-height:1.45}
+
+/* 白話依據檢核卡（有利 / 酌減 / 未偵測一鍵補勾） */
+.ev-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:960px){.ev-grid{grid-template-columns:1fr}}
+.ev-col{
+  background:var(--subtle);border:1px solid var(--line);border-radius:var(--radius-sm);
+  padding:14px 16px;display:flex;flex-direction:column;gap:10px;
+}
+.ev-col.ev-win{border-top:3px solid var(--win)}
+.ev-col.ev-part{border-top:3px solid var(--part)}
+.ev-col.ev-miss{border-top:3px solid var(--primary)}
+.ev-col-head{display:flex;align-items:center;justify-content:space-between;font-size:13.5px;font-weight:700;color:var(--ink)}
+.ev-col-head span.cnt{font-size:11.5px;color:var(--mute);font-weight:600}
+.ev-chips{display:flex;flex-wrap:wrap;gap:7px}
+.ev-chip{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;
+  font-size:12.5px;line-height:1.35;border:1px solid var(--line);background:var(--card);color:var(--ink);
+}
+.ev-chip.win{background:var(--win-bg);border-color:color-mix(in srgb,var(--win) 35%,transparent);color:var(--win);font-weight:600}
+.ev-chip.part{background:var(--part-bg);border-color:color-mix(in srgb,var(--part) 35%,transparent);color:var(--part);font-weight:600}
+.ev-chip.lose{background:var(--lose-bg);border-color:color-mix(in srgb,var(--lose) 35%,transparent);color:var(--lose);font-weight:600}
+.ev-action-btn{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;
+  font:600 12.5px var(--sans);border:1px dashed var(--primary);background:var(--card);
+  color:var(--primary);cursor:pointer;transition:all .15s;
+}
+.ev-action-btn:hover{background:var(--primary);color:#fff;border-style:solid}
+
+/* 相似判例共同點標籤 */
+.sim-common-row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.sim-tag{
+  display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
+  font-size:11.5px;font-weight:600;background:var(--card);border:1px solid var(--line);color:var(--ink-soft);
+}
+.sim-tag.hi{background:var(--win-bg);border-color:color-mix(in srgb,var(--win) 30%,transparent);color:var(--win)}
+
+/* 預設收合：專家檢視模式（LightGBM 決策路徑＋120 輪投票） */
+details.expert-panel{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow-sm);overflow:hidden;
+}
+details.expert-panel>summary{
+  list-style:none;cursor:pointer;padding:15px 20px;display:flex;align-items:center;
+  justify-content:space-between;gap:12px;user-select:none;
+}
+details.expert-panel>summary::-webkit-details-marker{display:none}
+details.expert-panel>summary:hover{background:var(--subtle)}
+details.expert-panel[open]>summary{border-bottom:1px solid var(--line)}
+details.expert-panel .chev{transition:transform .2s}
+details.expert-panel[open] .chev{transform:rotate(180deg)}
+.expert-body{padding:16px 20px 18px;display:flex;flex-direction:column;gap:14px}
+.expert-tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
+.expert-tab-group{display:flex;flex-wrap:wrap;gap:6px}
+.expert-tab{
+  font:600 12.5px var(--sans);padding:5px 11px;border-radius:7px;
+  border:1px solid var(--line);background:var(--subtle);color:var(--mute);cursor:pointer;transition:all .15s;
+}
+.expert-tab:hover{color:var(--ink);border-color:var(--line-strong)}
+.expert-tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+.expert-stage{
+  width:100%;overflow-x:auto;padding:12px 10px 6px;border-radius:var(--radius-sm);
+  background:var(--subtle);border:1px solid var(--line);
+}
+.expert-stage svg{display:block}
+.expert-node-g{cursor:pointer}
+.expert-node-g:hover .expert-node-rect{stroke-width:2.6}
+.expert-detail{
+  padding:11px 14px;border-radius:var(--radius-sm);background:var(--subtle);
+  border:1px solid var(--line);border-left:3.5px solid var(--primary);
+  font-size:13px;line-height:1.6;color:var(--ink-soft);display:flex;
+  justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.expert-detail b{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -768,17 +932,28 @@ dialog.case-modal::backdrop{background:rgba(15,23,42,.58);backdrop-filter:blur(3
   <div class="modal-body" id="cm-body"></div>
   <div class="modal-foot">
     <span class="note" style="margin:0" id="cm-note">資料來源：司法院裁判書開放資料</span>
-    <a id="cm-ext" class="btn-primary" style="padding:7px 14px;font-size:13.5px;text-decoration:none" href="https://judgment.judicial.gov.tw/FJUD/default.aspx" target="_blank" rel="noopener">
+    <a id="cm-ext" class="btn-primary" style="padding:7px 14px;font-size:13.5px;text-decoration:none" href="https://judgment.judicial.gov.tw/FJUD/default.aspx" target="_blank" rel="noopener noreferrer">
       <span>前往司法院裁判書系統查閱全文</span>
       <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
     </a>
   </div>
 </dialog>
 
-<script src="./engine.js?v=20261208g"></script>
+<script src="./engine.js?v=20261209a"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeExternalUrl=u=>{
+  const fallback="https://judgment.judicial.gov.tw/FJUD/default.aspx";
+  if(!u) return fallback;
+  try{
+    const parsed=new URL(String(u), window.location.origin);
+    if(parsed.protocol==="https:" || parsed.protocol==="http:") return parsed.href;
+  }catch(_){}
+  return fallback;
+};
+// 啟動時主動清除舊版曾殘留於 localStorage 的 API 金鑰，僅改以分頁級 sessionStorage 暫存
+try{ window.localStorage.removeItem("CLOUD_GEMMA_KEY"); }catch(_){}
 const fmt=n=>Number(n||0).toLocaleString("zh-TW");
 let backendOnline=false;
 let lastResponse=null, lastText="";
@@ -800,7 +975,10 @@ const SVG_ICONS={
   arrowRight:'<svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
   copy:'<svg class="ico ico-sm" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
   calc:'<svg class="ico" viewBox="0 0 24 24"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg>',
-  highlighter:'<svg class="ico" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>'
+  highlighter:'<svg class="ico" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>',
+  checkList:'<svg class="ico" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>',
+  gitBranch:'<svg class="ico" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+  chevDown:'<svg class="ico chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>'
 };
 
 /* ==================== 日間／深色主題切換（同步重繪 ECharts） ==================== */
@@ -819,7 +997,10 @@ function applyTheme(mode, reRenderCharts=false){
       : `${SVG_ICONS.moon}<span>深色模式</span>`;
   }
   if(reRenderCharts && lastResponse && !$("view-result").hidden){
-    setTimeout(()=>mountResultCharts(lastResponse), 30);
+    setTimeout(()=>{
+      mountResultCharts(lastResponse);
+      if(typeof window._refreshExpertTrace==="function") window._refreshExpertTrace();
+    }, 30);
   }
 }
 applyTheme(getTheme(), false);
@@ -836,6 +1017,12 @@ function switchView(view, pushHist=true){
   currentView = isRes ? "result" : "input";
   $("view-input").hidden = isRes;
   $("view-result").hidden = !isRes;
+  const dr=$("hints-drawer");
+  if(dr){
+    const hasHints=Boolean(lastResponse?.missing_hints?.length);
+    dr.hidden=!(isRes && hasHints);
+    if(!isRes) dr.classList.remove("open");
+  }
 
   const s1=$("step-btn-1"), s2=$("step-btn-2"), line=$("step-line");
   s1.classList.toggle("active", !isRes);
@@ -925,14 +1112,15 @@ fetch("/api/status").then(r=>{if(!r.ok)throw new Error(r.status);return r.json()
 });
 
 $("btn-cloud-key").onclick=()=>{
-  const cur=window.localStorage.getItem("CLOUD_GEMMA_KEY")||"";
-  const k=window.prompt("請貼上 Google AI Studio 免費 API Key（AIza... 開頭，前往 https://aistudio.google.com/apikey 免費取得）：",cur);
+  const cur=(window.sessionStorage && window.sessionStorage.getItem("CLOUD_GEMMA_KEY"))||"";
+  const k=window.prompt("請貼上您個人的 Google AI Studio API Key（僅暫存於目前瀏覽器分頁記憶體，關閉分頁即自動清除，不會上傳或寫入程式碼）：",cur);
   if(k===null) return;
+  try{ window.localStorage.removeItem("CLOUD_GEMMA_KEY"); }catch(_){}
   if(k.trim()){
-    window.localStorage.setItem("CLOUD_GEMMA_KEY",k.trim());
-    alert("已儲存雲端 Gemma API 金鑰！現在點擊「開始預測與分析」將直接由雲端 GPU 串流生成回答。");
+    window.sessionStorage.setItem("CLOUD_GEMMA_KEY",k.trim());
+    alert("已暫存於本次分頁！點擊「開始預測與分析」將使用此金鑰呼叫雲端模型（關閉分頁後自動清除）。");
   }else{
-    window.localStorage.removeItem("CLOUD_GEMMA_KEY");
+    window.sessionStorage.removeItem("CLOUD_GEMMA_KEY");
   }
   location.reload();
 };
@@ -1780,7 +1968,7 @@ function renderModalContent(d){
   $("cm-title").textContent=d.case_id||"歷史判決詳情";
   const dateFmt=d.date&&d.date.length===8?`${d.date.slice(0,4)}/${d.date.slice(4,6)}/${d.date.slice(6,8)}`:(d.date||"");
   $("cm-sub").innerHTML=`<span class="verdict-pill ${vc}" style="padding:2px 8px;font-size:12px">${esc(d.verdict||"")}</span>${dateFmt?` ｜ 裁判日期 ${esc(dateFmt)}`:""}${d.jid?` ｜ 識別碼 ${esc(d.jid)}`:""}`;
-  $("cm-ext").href=d.judicial_url||"https://judgment.judicial.gov.tw/FJUD/default.aspx";
+  $("cm-ext").href=safeExternalUrl(d.judicial_url);
 
   const mainTxt=d.main_text||d.main_excerpt||"（目前模式僅提供精簡摘要，請點擊下方按鈕前往司法院裁判書系統檢視完整主文與理由）";
   const courtTxt=d.court_excerpt||"";
@@ -1890,28 +2078,653 @@ function render(r,text){
       <div class="dep-grid">${depBoxes.join("")}</div>
     </section>`:"";
 
-  // 缺漏欄位引導卡片（點擊直接跳回輸入頁對應欄位）
-  const hintsCard=(r.missing_hints&&r.missing_hints.length)?`
-    <section class="card">
-      <div class="card-head">
-        <h2 class="card-title">${SVG_ICONS.lightbulb}<span>智慧缺漏欄位引導</span></h2>
-        <span class="card-sub">點擊按鈕可快速返回輸入頁補充對應欄位，進一步降低預估誤差</span>
+  // 右側浮動可收縮缺漏引導抽屜（不佔主畫面寬度，隨時可滑出／收合）
+  const hintsCount=(r.missing_hints&&r.missing_hints.length)||0;
+  const hintsDrawerHtml=hintsCount?`
+    <aside class="hints-drawer" id="hints-drawer" aria-label="智慧缺漏欄位引導">
+      <button type="button" class="hints-drawer-tab" id="btn-toggle-hints" aria-expanded="false" title="點擊展開或收合智慧缺漏引導">
+        ${SVG_ICONS.lightbulb}
+        <span class="hints-tab-badge">${hintsCount}</span>
+        <span class="hints-tab-text">缺漏引導</span>
+        <svg class="hints-tab-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <div class="hints-drawer-panel">
+        <div class="hints-aside-head">
+          <span class="hints-aside-title">${SVG_ICONS.lightbulb}<span>智慧缺漏引導</span><span class="hints-aside-count">${hintsCount}</span></span>
+          <button type="button" class="btn-ghost" id="btn-close-hints" style="padding:2px 7px;font-size:11.5px">收合 ›</button>
+        </div>
+        <div class="hints-wrap">
+          ${r.missing_hints.map((h,i)=>`
+            <div class="hint-item ${esc(h.level||"info")}" title="${esc(h.detail)}">
+              <div class="hint-body">
+                <b>${esc(h.title)}</b>
+                <span>${esc(h.detail)}</span>
+              </div>
+              <div class="hint-actions">
+                <button type="button" class="btn-outline" data-hint-idx="${i}" style="white-space:nowrap">${esc(h.action_label||"返回補充")} ${SVG_ICONS.arrowRight}</button>
+              </div>
+            </div>`).join("")}
+        </div>
       </div>
-      <div class="hints-wrap">
-        ${r.missing_hints.map((h,i)=>`
-          <div class="hint-item ${esc(h.level||"info")}">
-            <div class="hint-body">
-              <b>${esc(h.title)}</b>
-              <span>${esc(h.detail)}</span>
-            </div>
-            <div class="hint-actions">
-              <button type="button" class="btn-outline" data-hint-idx="${i}" style="white-space:nowrap">${esc(h.action_label||"返回補充")} ${SVG_ICONS.arrowRight}</button>
-            </div>
-          </div>`).join("")}
-      </div>
-    </section>`:"";
+    </aside>`:"";
 
-  // 相似判例清單
+/* ==================== 4 層漸進式判斷過程可視化（金額直線圖、白話檢核卡、相似標籤、專家樹） ==================== */
+function fmtShortMoney(n){
+  const v=Math.round(Number(n||0));
+  if(v>=10000){
+    const wan=v/10000;
+    return `$${wan>=100?wan.toFixed(0):wan.toFixed(1).replace(/\.0$/,"")}萬`;
+  }
+  return `$${fmt(v)}`;
+}
+
+function computeAwardItemAllocation(r){
+  const ex=r.extracted||{};
+  const predAward=Math.max(0, Math.round(Number(r.predicted_award||0)));
+  const predConsol=Math.max(0, Math.round(Number(r.predicted_consolation||0)));
+  if(predAward<=0) return [];
+
+  const depApproved=(r.depreciation && r.depreciation.applied)
+    ? Math.max(0, Math.round(Number(r.depreciation.approved_total||0)))
+    : null;
+
+  const specs=[
+    {key:"claim_consolation", name:"精神慰撫金", short:"慰撫金", color:"#4f46e5", weight:0.45,
+      note:"依模型慰撫金迴歸值與同傷勢實務行情推估核定占比。"},
+    {key:"claim_medical", name:"醫療費用", short:"醫療費", color:"#0f766e", weight:1.0,
+      note:"具醫院收據與診斷書之實支實付項目，實務核准率最高。"},
+    {key:"claim_care", name:"看護費用", short:"看護費", color:"#0284c7", weight:0.85,
+      note:"依診斷書載明之專人照護天數與日薪標準審酌。"},
+    {key:"claim_work_loss", name:"不能工作損失", short:"工作損失", color:"#d97706", weight:0.80,
+      note:"依薪資證明與醫囑休養期間計算。"},
+    {key:"claim_labor_loss", name:"勞動能力減損", short:"勞動力減損", color:"#7c3aed", weight:0.65,
+      note:"依醫院失能鑑定比例與霍夫曼係數折算。"},
+    {key:"claim_vehicle", name:"車輛修復費", short:"修車費", color:"#ea580c", weight:0.72,
+      note:depApproved!==null
+        ? `已套用零件折舊試算（折舊後預估核准基準 $${fmt(depApproved)} 元，工資免折舊）。`
+        : "更換新零件依法扣除折舊，工資與烤漆不折舊。"},
+    {key:"claim_future_medical", name:"將來醫療費", short:"後續醫療", color:"#0d9488", weight:0.75,
+      note:"依醫師評估後續復健或拆鋼釘等必要費用審酌。"},
+    {key:"claim_transport", name:"就醫交通費", short:"交通費", color:"#475569", weight:0.85,
+      note:"依實際回診次數與合理交通支出認列。"},
+    {key:"claim_funeral", name:"殯葬費", short:"殯葬費", color:"#be123c", weight:0.95,
+      note:"依法定必要喪葬支出單據實支實付核認。"},
+    {key:"claim_support", name:"扶養費", short:"扶養費", color:"#b45309", weight:0.75,
+      note:"依受扶養人數、餘命與當地平均消費支出計算。"},
+  ];
+
+  const items=[];
+  let claimedSum=0;
+  for(const sp of specs){
+    const claimed=Math.max(0, Math.round(Number(ex[sp.key]||0)));
+    if(claimed<=0) continue;
+    claimedSum+=claimed;
+    let anchor=claimed*sp.weight;
+    let cap=claimed;
+    if(sp.key==="claim_consolation" && predConsol>0){
+      anchor=Math.min(claimed, predConsol);
+    }else if(sp.key==="claim_vehicle" && depApproved!==null){
+      anchor=Math.min(claimed, depApproved);
+      cap=Math.min(claimed, Math.max(depApproved, Math.round(claimed*0.95)));
+    }
+    items.push({...sp, claimed, anchor:Math.max(1, anchor), cap:Math.max(1, cap), amount:0});
+  }
+
+  // 若總請求金額大於各細項加總，補上「其他請求項目」
+  const totalClaim=Math.max(0, Math.round(Number(ex.claim_amount||0)));
+  if(totalClaim>claimedSum+100 && items.length>0){
+    const rem=totalClaim-claimedSum;
+    items.push({
+      key:"claim_other", name:"其他請求項目", short:"其他項目", color:"#64748b",
+      weight:0.65, claimed:rem, anchor:Math.max(1, rem*0.65), cap:rem, amount:0,
+      note:"起訴總額中未單獨分列之雜項（如財物毀損、營養費等）。"
+    });
+  }
+
+  // 若完全沒有分項請求，依慰撫金與其餘損害推估
+  if(!items.length){
+    if(predConsol>0 && predConsol<predAward){
+      return [
+        {name:"精神慰撫金（預估）", short:"慰撫金", color:"#4f46e5", claimed:0, amount:predConsol, note:"依模型慰撫金迴歸預測核定金額。"},
+        {name:"財產與醫療等其餘項目", short:"其餘損害", color:"#0f766e", claimed:0, amount:predAward-predConsol, note:"未填細項金額時，依總判賠扣除預估慰撫金推算。"},
+      ];
+    }
+    return [{name:"預估總判賠金額（未填明細）", short:"預估判賠", color:"#0f766e", claimed:totalClaim, amount:predAward, note:"填寫醫療、看護、修車、慰撫金等分項後，即可按比例展開各項分配。"}];
+  }
+
+  // 迭代水位分配：依實務權重將 predAward 精確分配到各項，且單項不超過原請求額
+  let remaining=predAward;
+  const active=new Set(items.map((_,i)=>i));
+  for(let round=0; round<items.length+2 && remaining>0 && active.size>0; round++){
+    let sumA=0;
+    active.forEach(i=>{sumA+=items[i].anchor;});
+    if(sumA<=0) break;
+    let clamped=false;
+    for(const i of [...active]){
+      const share=remaining*(items[i].anchor/sumA);
+      if(share>items[i].cap){
+        items[i].amount=items[i].cap;
+        remaining-=items[i].cap;
+        active.delete(i);
+        clamped=true;
+      }
+    }
+    if(!clamped){
+      for(const i of active){
+        items[i].amount=Math.round(remaining*(items[i].anchor/sumA));
+      }
+      remaining=0;
+      break;
+    }
+  }
+  const curSum=items.reduce((a,b)=>a+b.amount,0);
+  const targetSum=Math.min(predAward, items.reduce((a,b)=>a+b.cap,0));
+  const diff=targetSum-curSum;
+  if(diff!==0 && items.length){
+    let bestIdx=0;
+    for(let i=1;i<items.length;i++){
+      if(items[i].amount>items[bestIdx].amount) bestIdx=i;
+    }
+    items[bestIdx].amount=Math.max(0, items[bestIdx].amount+diff);
+  }
+  return items.filter(it=>it.amount>0).sort((a,b)=>b.amount-a.amount);
+}
+
+function buildAllocationBarCard(r){
+  const ex=r.extracted||{};
+  const claimAmt=Math.max(0, Math.round(Number(ex.claim_amount||0)));
+  const predAward=Math.max(0, Math.round(Number(r.predicted_award||0)));
+  if(predAward<=0 && claimAmt<=0) return "";
+  const canShowGap=claimAmt>0 && claimAmt>predAward;
+
+  return `
+    <section class="card" id="card-allocation">
+      <div class="card-head">
+        <h2 class="card-title">${SVG_ICONS.barChart}<span>預估判賠金額各項分配（橫向比例條）</span></h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          ${canShowGap?`
+          <div class="seg-tabs" id="alloc-mode-tabs">
+            <button class="seg-btn active" type="button" data-amode="items">預估判賠細項分配</button>
+            <button class="seg-btn" type="button" data-amode="gap">請求 vs. 判賠差額</button>
+          </div>`:""}
+        </div>
+      </div>
+      <div id="alloc-content"></div>
+    </section>`;
+}
+
+function mountAllocationBar(r){
+  const box=$("alloc-content");
+  if(!box || !r) return;
+  const ex=r.extracted||{};
+  const claimAmt=Math.max(0, Math.round(Number(ex.claim_amount||0)));
+  const predAward=Math.max(0, Math.round(Number(r.predicted_award||0)));
+  const insDeduct=Math.max(0, Math.round(Number(r.insurance_deduction||0)));
+  const depDeduct=r.depreciation&&r.depreciation.applied ? Math.max(0, Math.round(Number(r.depreciation.deducted_amount||0))) : 0;
+  const claimConsol=Math.max(0, Math.round(Number(ex.claim_consolation||0)));
+  const predConsol=Math.max(0, Math.round(Number(r.predicted_consolation||0)));
+
+  let mode = predAward>0 ? "items" : "gap";
+
+  function bindAllocTips(){
+    box.querySelectorAll(".alloc-tip-target").forEach(seg=>{
+      seg.addEventListener("mouseenter",()=>showXaiTooltip(seg));
+      seg.addEventListener("mouseleave",hideXaiTooltip);
+      seg.addEventListener("focus",()=>showXaiTooltip(seg));
+      seg.addEventListener("blur",hideXaiTooltip);
+    });
+  }
+
+  function renderItemsMode(){
+    const items=computeAwardItemAllocation(r);
+    const total=items.reduce((a,b)=>a+b.amount,0)||predAward||1;
+    const barHtml=items.map(it=>{
+      const p=(it.amount/total)*100;
+      const pStr=p.toFixed(1);
+      const inner=p>=14 ? `${it.short} ${pStr}% · ${fmtShortMoney(it.amount)}`
+        : (p>=8 ? `${it.short} ${Math.round(p)}%` : (p>=4.5 ? `${Math.round(p)}%` : ""));
+      const claimLine=it.claimed>0
+        ? `原請求 $${fmt(it.claimed)} 元 → 預估分得 $${fmt(it.amount)} 元（單項估核准 ${Math.min(100,Math.round((it.amount/it.claimed)*100))}%）。`
+        : `預估分得 $${fmt(it.amount)} 元（占預估判賠 ${pStr}%）。`;
+      return `<div class="alloc-seg alloc-tip-target" style="flex:${Math.max(p, 1.4)} 0 0%;background:${it.color}" tabindex="0"
+        data-tip-title="${esc(it.name)}" data-tip-badge="占 ${pStr}% · $${fmt(it.amount)}" data-tip-tone="win" data-tip-body="${esc(claimLine + ' ' + it.note)}">${esc(inner)}</div>`;
+    }).join("");
+
+    const legendHtml=items.map(it=>{
+      const p=((it.amount/total)*100).toFixed(1);
+      const sub=it.claimed>0
+        ? `原請求 $${fmt(it.claimed)} → 估核准 ${Math.min(100,Math.round((it.amount/it.claimed)*100))}%｜${it.note}`
+        : it.note;
+      return `
+        <div class="alloc-leg-item">
+          <i class="alloc-dot" style="background:${it.color}"></i>
+          <div class="alloc-leg-body">
+            <div class="alloc-leg-top"><span>${esc(it.name)}</span><span class="tnum" style="color:${it.color}">${p}%</span></div>
+            <div class="alloc-leg-amt">$${fmt(it.amount)} 元</div>
+            <div class="alloc-leg-sub">${esc(sub)}</div>
+          </div>
+        </div>`;
+    }).join("");
+
+    const netNote = insDeduct>0
+      ? `（扣除已領強制險 $${fmt(insDeduct)} 後，被告尚須實付淨額 $${fmt(Math.max(0, predAward-insDeduct))} 元）`
+      : "";
+
+    box.innerHTML=`
+      <div class="alloc-bar-wrap">
+        <div class="alloc-bar-label tnum">
+          <span>預估判賠總金額 <b>$${fmt(total)} 元</b> ＝ 100%${esc(netNote)}</span>
+          <span>共 ${items.length} 項賠償項目（移至色塊看單項核准說明）</span>
+        </div>
+        <div class="alloc-track" role="img" aria-label="預估判賠金額各項比例分配直線圖">${barHtml}</div>
+        <div class="alloc-legend">${legendHtml}</div>
+        <p class="note">註：本分配係結合模型預估總判賠額、慰撫金迴歸預估值、車輛折舊試算與台灣實務各項目核准權重按比例拆算，實際各項核定金額仍依法院就單據舉證審酌為準。</p>
+      </div>`;
+    bindAllocTips();
+  }
+
+  function renderGapMode(){
+    const total=Math.max(claimAmt, predAward, 1);
+    const insSlice=Math.min(predAward, insDeduct);
+    const netSlice=Math.max(0, predAward - insSlice);
+    const gap=Math.max(0, total - predAward);
+    const depSlice=Math.min(gap, depDeduct);
+    const remGap=Math.max(0, gap - depSlice);
+    const consolSlice=Math.min(remGap, Math.max(0, claimConsol - predConsol));
+    const otherCutSlice=Math.max(0, remGap - consolSlice);
+    const segs=[];
+    if(netSlice>0) segs.push({color:"#0f766e",tone:"win",short:"預估實得",label:insSlice>0?"預估被告實付淨額":"預估法院判賠金額",amount:netSlice,desc:`模型預估可獲法院判准金額。`});
+    if(insSlice>0) segs.push({color:"#0284c7",tone:"win",short:"強制險",label:"已領強制險／保險抵充",amount:insSlice,desc:`依強制險法第 32 條自判賠額中扣除。`});
+    if(depSlice>0) segs.push({color:"#6366f1",tone:"part",short:"零件折舊",label:"車輛零件折舊扣減",amount:depSlice,desc:`更換新零件依車齡計算折舊。`});
+    if(consolSlice>0) segs.push({color:"#d97706",tone:"part",short:"慰撫酌減",label:"精神慰撫金實務酌減",amount:consolSlice,desc:`原告請求 $${fmt(claimConsol)} 元與模型預估 $${fmt(predConsol)} 元之酌減差額。`});
+    if(otherCutSlice>0) segs.push({color:"#e11d48",tone:"lose",short:"其餘扣減",label:"其餘項目爭執與過失扣減",amount:otherCutSlice,desc:`含過失相抵（預估 ${Math.round((r.predicted_fault||0)*100)}%）與單據舉證酌減。`});
+
+    const barHtml=segs.map(s=>{
+      const p=(s.amount/total)*100;
+      const pStr=p.toFixed(1);
+      const inner=p>=14 ? `${s.short} ${pStr}% · ${fmtShortMoney(s.amount)}` : (p>=5.5 ? `${Math.round(p)}%` : "");
+      return `<div class="alloc-seg alloc-tip-target" style="flex:${Math.max(p, 1.2)} 0 0%;background:${s.color}" tabindex="0"
+        data-tip-title="${esc(s.label)}" data-tip-badge="${pStr}% · $${fmt(s.amount)}" data-tip-tone="${s.tone}" data-tip-body="${esc(s.desc)}">${esc(inner)}</div>`;
+    }).join("");
+    const legendHtml=segs.map(s=>{
+      const p=((s.amount/total)*100).toFixed(1);
+      return `<div class="alloc-leg-item"><i class="alloc-dot" style="background:${s.color}"></i><div class="alloc-leg-body"><div class="alloc-leg-top"><span>${esc(s.label)}</span><span class="tnum" style="color:${s.color}">${p}%</span></div><div class="alloc-leg-amt">$${fmt(s.amount)} 元</div><div class="alloc-leg-sub">${esc(s.desc)}</div></div></div>`;
+    }).join("");
+    box.innerHTML=`
+      <div class="alloc-bar-wrap">
+        <div class="alloc-bar-label tnum">
+          <span>原告請求總額 <b>$${fmt(total)} 元</b> ＝ 100%</span>
+          <span>呈現請求總額中「預估獲准 vs. 折舊／酌減」占比</span>
+        </div>
+        <div class="alloc-track" role="img" aria-label="請求與判賠差額比例條">${barHtml}</div>
+        <div class="alloc-legend">${legendHtml}</div>
+      </div>`;
+    bindAllocTips();
+  }
+
+  function draw(){
+    document.querySelectorAll("#alloc-mode-tabs .seg-btn").forEach(b=>{
+      b.classList.toggle("active", b.dataset.amode===mode);
+    });
+    if(mode==="items") renderItemsMode();
+    else renderGapMode();
+  }
+  document.querySelectorAll("#alloc-mode-tabs .seg-btn").forEach(btn=>{
+    btn.onclick=()=>{ mode=btn.dataset.amode; draw(); };
+  });
+  draw();
+}
+
+function buildEvidenceChecklistCard(r){
+  const ex=r.extracted||{};
+  const bm=r.consolation_benchmark;
+  const fav=[];
+  const risk=[];
+  const miss=[];
+
+  if((ex.injury_level||0)>=2) fav.push(`客觀傷勢明確：${ex.injury_level_name||""}`);
+  else if((ex.injury_level||0)===1) fav.push(`體傷紀錄：${ex.injury_level_name||"輕傷"}`);
+  if((ex.hospital_days||0)>0) fav.push(`住院治療 ${ex.hospital_days} 日`);
+  if(ex.surgery) fav.push("接受手術治療");
+  if(ex.has_criminal) fav.push("具刑事過失傷害有罪判決");
+  if(ex.has_appraisal) fav.push("具車鑑會鑑定意見");
+  if(ex.v_red_light) fav.push("被告涉闖紅燈違規");
+  if(ex.v_drunk) fav.push("被告涉酒後駕車");
+  if(ex.v_no_yield) fav.push("被告未依規定禮讓");
+  if(ex.defendant_absent) fav.push("被告未到庭爭執（一造辯論）");
+  if((ex.claim_medical||0)>0) fav.push(`具醫療單據 $${fmt(ex.claim_medical)}`);
+
+  const claimAmt=Number(ex.claim_amount||0);
+  const claimMed=Number(ex.claim_medical||0);
+  if(bm && (bm.status==="very_high" || bm.status==="high")){
+    risk.push({tone:"part", text:`慰撫金 $${fmt(ex.claim_consolation)} 高於同級實務行情（P75 $${fmt(bm.p75)}）`});
+  }
+  if(claimAmt>=2000000){
+    risk.push({tone:"part", text:`總求償逾 200 萬（$${fmt(claimAmt)}），法院酌減空間較大`});
+  }
+  if(claimAmt>=200000 && claimMed>0 && (claimMed/claimAmt)<0.08){
+    risk.push({tone:"part", text:`客觀醫療單據僅占總求償 ${((claimMed/claimAmt)*100).toFixed(1)}%`});
+  }
+  if(ex.claims_contributory){
+    risk.push({tone:"lose", text:"被告抗辯原告與有過失（恐適用過失相抵）"});
+  }
+  if(ex.settled_or_no_fault){
+    risk.push({tone:"lose", text:"偵測到和解／無肇事因素抗辯"});
+  }
+  if((ex.claim_vehicle||0)>0){
+    risk.push({tone:"part", text: r.depreciation&&r.depreciation.applied ? `修車零件已試算折舊（−$${fmt(r.depreciation.deducted_amount)}）` : "修車費用之零件實務上須扣除折舊"});
+  }
+  if((r.insurance_deduction||0)>0){
+    risk.push({tone:"lose", text:`依法扣除已領強制險 $${fmt(r.insurance_deduction)}`});
+  }
+  if(!ex.defendant_absent){
+    risk.push({tone:"part", text:"被告到庭抗辯爭執各項金額"});
+  }
+
+  // 未偵測到的關鍵條件：支援一鍵補勾並即時重算，或跳轉補填
+  if(!ex.claims_contributory){
+    miss.push({kind:"toggle", field:"claims_contributory", label:"未偵測「與有過失／各負肇責」→ 點此補勾重算"});
+  }
+  if(!ex.has_criminal && (ex.injury_level||0)>=1){
+    miss.push({kind:"toggle", field:"has_criminal", label:"未偵測「刑事過失傷害有罪」→ 點此補勾重算"});
+  }
+  if(!ex.has_appraisal){
+    miss.push({kind:"toggle", field:"has_appraisal", label:"未偵測「車鑑會鑑定意見」→ 點此補勾重算"});
+  }
+  if((ex.claim_vehicle||0)>0 && !(r.depreciation&&r.depreciation.applied)){
+    miss.push({kind:"jump", target:"vehicle_age_years", expand:"adv-money", label:"尚未填車齡與零件／工資折舊 → 去補充"});
+  }
+  if(!(r.insurance_deduction||0) && (ex.injury_level||0)>=1){
+    miss.push({kind:"jump", target:"insurance_deduction", expand:"adv-money", label:"尚未填已領強制險扣除額 → 去補充"});
+  }
+
+  return `
+    <section class="card" id="card-evidence">
+      <div class="card-head">
+        <h2 class="card-title">${SVG_ICONS.checkList}<span>AI 判讀依據檢核（白話拆解模型看懂了什麼）</span></h2>
+        <span class="card-sub">若發現漏抓案情（例如被告其實有主張各負肇責），點右側按鈕即可一鍵補勾並即時重算</span>
+      </div>
+      <div class="ev-grid">
+        <div class="ev-col ev-win">
+          <div class="ev-col-head"><span>有利採計條件</span><span class="cnt">${fav.length} 項</span></div>
+          <div class="ev-chips">
+            ${fav.length ? fav.map(t=>`<span class="ev-chip win">✓ ${esc(t)}</span>`).join("") : `<span class="note" style="margin:0">尚未偵測到明確有利佐證。</span>`}
+          </div>
+        </div>
+        <div class="ev-col ev-part">
+          <div class="ev-col-head"><span>拉低判賠／酌減風險</span><span class="cnt">${risk.length} 項</span></div>
+          <div class="ev-chips">
+            ${risk.length ? risk.map(it=>`<span class="ev-chip ${it.tone}">! ${esc(it.text)}</span>`).join("") : `<span class="note" style="margin:0">無顯著酌減風險因子。</span>`}
+          </div>
+        </div>
+        <div class="ev-col ev-miss">
+          <div class="ev-col-head"><span>未偵測項目（可點選修正）</span><span class="cnt">${miss.length} 項</span></div>
+          <div class="ev-chips">
+            ${miss.length ? miss.map((m,i)=>`<button type="button" class="ev-action-btn" data-ev-idx="${i}">+ ${esc(m.label)}</button>`).join("") : `<span class="ev-chip win">✓ 關鍵條件皆已齊全</span>`}
+          </div>
+        </div>
+      </div>
+    </section>`;
+}
+
+function buildSimilarCommonTags(c, ex){
+  const tags=[];
+  const qClaim=Number(ex.claim_amount||0);
+  const cClaim=Number(c.claim_amount||0);
+  const cAward=Number(c.awarded_amount||0);
+  if(cClaim>0 && cAward<=cClaim*1.05){
+    const rPct=Math.min(100, Math.round((cAward/cClaim)*100));
+    tags.push({hi:true, text:`實判核准比 ${rPct}%`});
+  }
+  if(c.awarded_consolation>0){
+    tags.push({hi:false, text:`核定慰撫金 ${fmtShortMoney(c.awarded_consolation)}`});
+  }
+  const sumTxt=String(c.summary||"");
+  if(ex.injury_level_name && sumTxt.includes(ex.injury_level_name.slice(0,2))){
+    tags.push({hi:true, text:`同為：${ex.injury_level_name}`});
+  }
+  const matchedTerms=(ex.injury_terms||[]).filter(t=>t && sumTxt.includes(t)).slice(0,2);
+  matchedTerms.forEach(t=>tags.push({hi:true, text:`共同傷勢：${t}`}));
+  if(qClaim>0 && cClaim>0){
+    const ratio=cClaim/qClaim;
+    if(ratio>=0.4 && ratio<=2.5) tags.push({hi:false, text:"請求金額量級相近"});
+  }
+  if(ex.claims_contributory && (c.plaintiff_fault||0)>0){
+    tags.push({hi:false, text:"均有過失相抵爭執"});
+  }
+  if(!tags.length) return "";
+  return `<div class="sim-common-row">${tags.slice(0,4).map(t=>`<span class="sim-tag${t.hi?" hi":""}">${esc(t.text)}</span>`).join("")}</div>`;
+}
+
+function fmtTreeVal(feature, val){
+  if(val===null || val===undefined || Number.isNaN(Number(val))) return "缺值";
+  const n=Number(val);
+  if(feature.startsWith("claim_") || feature==="insurance_deduction" || feature.endsWith("_monthly_income")){
+    return fmtShortMoney(n);
+  }
+  if(feature.startsWith("text_svd_")) return (n>=0?"+":"")+n.toFixed(3);
+  if(feature==="injury_level") return `Level ${Math.round(n)}`;
+  if(Number.isInteger(n)) return String(n);
+  return n.toFixed(2);
+}
+
+function buildExpertTraceSection(r){
+  const tr=r.decision_trace;
+  if(!tr || !tr.trees) return "";
+  const nt=tr.num_trees||{};
+  const totalTrees=(nt.clf||0)+(nt.ratio||0)+(nt.fault||0)+(nt.consol||0);
+  return `
+    <details class="expert-panel" id="expert-trace-panel">
+      <summary>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="card-title" style="font-size:15px">${SVG_ICONS.gitBranch}<span>專家檢視模式：查看 AI 決策樹路徑與 ${nt.clf_iters||120} 輪投票過程</span></span>
+          <span class="meta-pill tnum">共 ${totalTrees} 棵 LightGBM 決策樹即時追蹤</span>
+        </div>
+        ${SVG_ICONS.chevDown}
+      </summary>
+      <div class="expert-body" id="expert-trace-body">
+        <div class="expert-tabs">
+          <div class="expert-tab-group" id="expert-tab-group">
+            <button type="button" class="expert-tab active" data-etab="clf">三分類關鍵樹</button>
+            <button type="button" class="expert-tab" data-etab="curve">${nt.clf_iters||120} 輪投票收斂</button>
+            <button type="button" class="expert-tab" data-etab="ratio">判賠比例樹</button>
+            <button type="button" class="expert-tab" data-etab="fault">原告過失樹</button>
+            <button type="button" class="expert-tab" data-etab="consol">慰撫金樹</button>
+          </div>
+          <span class="note tnum" style="margin:0" id="expert-pill"></span>
+        </div>
+        <div class="expert-stage" id="expert-stage"></div>
+        <div class="expert-detail" id="expert-detail"></div>
+      </div>
+    </details>`;
+}
+
+function mountExpertTrace(r){
+  const tr=r?.decision_trace;
+  const stage=$("expert-stage"), detail=$("expert-detail"), pill=$("expert-pill");
+  if(!tr || !stage || !detail) return;
+
+  let curTab="clf";
+  let selIdx=0;
+
+  const isDark=()=>document.documentElement.getAttribute("data-theme")==="dark";
+
+  function renderTreeSvg(treeKey){
+    const t=tr.trees[treeKey];
+    const steps=t?.steps||[];
+    const dark=isDark();
+    const cCard=dark?"#151923":"#ffffff";
+    const cSub=dark?"#1b2130":"#f8fafc";
+    const cInk=dark?"#f1f5f9":"#0f172a";
+    const cMute=dark?"#94a3b8":"#64748b";
+    const cLine=dark?"#334155":"#cbd5e1";
+    const cPri=dark?"#60a5fa":"#1d4ed8";
+    const cWin=dark?"#34d399":"#0f766e";
+    const cPart=dark?"#fbbf24":"#b45309";
+    const cLose=dark?"#fb7185":"#be123c";
+
+    const metaMap={
+      clf: `Iter #${t.iter} · 目標類別「${t.target_label}」· 共 ${steps.length} 層分裂`,
+      ratio: `Tree #${t.iter}（Tree #1 基準 ${t.base_pct??""}% → 累計 ${Math.round((r.predicted_ratio||0)*100)}%）`,
+      fault: `Tree #${t.iter} 根決策樹 → 累計預估過失 ${Math.round((r.predicted_fault||0)*100)}%`,
+      consol: `Tree #${t.iter}（${t.transform==="log1p"?"log1p 對數空間":"金額空間"} → 還原 $${fmt(r.predicted_consolation)}）`
+    };
+    pill.textContent=metaMap[treeKey]||"";
+
+    if(!steps.length){
+      stage.innerHTML=`<p class="note" style="margin:8px">此模型在本案未產生多層分裂節點（直接輸出基準葉值 ${esc(t?.leaf_display||"")}）。</p>`;
+      detail.innerHTML=`<span><b>葉節點輸出：</b>${esc(t?.leaf_display||"")}（${esc(t?.leaf_sub||"")}）</span>`;
+      return;
+    }
+
+    const n=steps.length;
+    const nodeW=164, nodeH=78, gapX=36, padX=14, topY=18, leafW=142;
+    const totalW=padX*2 + n*(nodeW+gapX) + leafW;
+    const totalH=166;
+
+    const leafTone = treeKey==="clf" ? cWin : (treeKey==="fault" ? cPart : (Number(t.leaf||0)>=0 ? cWin : cLose));
+    let svg=`<svg viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}" style="min-width:${totalW}px">`;
+    svg+=`<defs><marker id="ex-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 Z" fill="${cPri}"/></marker></defs>`;
+
+    steps.forEach((s,i)=>{
+      const x=padX+i*(nodeW+gapX), y=topY, cx=x+nodeW/2, nextX=x+nodeW+gapX;
+      const isSel=i===selIdx;
+      const col = s.feature.startsWith("claim_") ? cPart : (s.feature==="claims_contributory"||s.feature==="settled_or_no_fault" ? cLose : cPri);
+      const valTxt=fmtTreeVal(s.feature, s.value);
+      const thrTxt=fmtTreeVal(s.feature, s.threshold);
+      const otherOp=s.go_left?">":"≤";
+
+      svg+=`<line x1="${x+nodeW}" y1="${y+nodeH/2}" x2="${nextX-4}" y2="${y+nodeH/2}" stroke="${col}" stroke-width="2.2" marker-end="url(#ex-arr)"/>`;
+      svg+=`<text x="${x+nodeW+gapX/2}" y="${y+nodeH/2-7}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${col}">${s.go_left?"左":"右"}</text>`;
+
+      svg+=`<line x1="${cx}" y1="${y+nodeH}" x2="${cx}" y2="${y+nodeH+24}" stroke="${cLine}" stroke-width="1.4" stroke-dasharray="3 3"/>`;
+      svg+=`<rect x="${x+10}" y="${y+nodeH+26}" width="${nodeW-20}" height="24" rx="5" fill="${cSub}" stroke="${cLine}" stroke-dasharray="3 3"/>`;
+      svg+=`<text x="${cx}" y="${y+nodeH+42}" text-anchor="middle" font-size="11.5" fill="${cMute}">未走：${otherOp} ${esc(thrTxt)}</text>`;
+
+      const shortLbl=s.label.length>9?s.label.slice(0,9)+"…":s.label;
+      svg+=`<g class="expert-node-g" data-enidx="${i}">`;
+      svg+=`<rect class="expert-node-rect" x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="8" fill="${cCard}" stroke="${isSel?col:cLine}" stroke-width="${isSel?2.4:1.3}"/>`;
+      svg+=`<rect x="${x}" y="${y}" width="5" height="${nodeH}" rx="2.5" fill="${col}"/>`;
+      svg+=`<text x="${x+14}" y="${y+21}" font-size="12" font-weight="700" fill="${cInk}">#${i+1} ${esc(shortLbl)}</text>`;
+      svg+=`<text x="${x+14}" y="${y+44}" font-size="14" font-weight="800" fill="${col}" font-family="ui-monospace,Consolas,monospace">${esc(valTxt)}</text>`;
+      svg+=`<text x="${x+14}" y="${y+64}" font-size="11.5" fill="${cMute}">門檻 ${esc(s.op)} ${esc(thrTxt)}</text>`;
+      svg+=`</g>`;
+    });
+
+    const lx=padX+n*(nodeW+gapX), ly=topY;
+    svg+=`<rect x="${lx}" y="${ly}" width="${leafW}" height="${nodeH}" rx="10" fill="${cCard}" stroke="${leafTone}" stroke-width="2.2"/>`;
+    svg+=`<text x="${lx+leafW/2}" y="${ly+21}" text-anchor="middle" font-size="12" fill="${cMute}">葉節點輸出</text>`;
+    svg+=`<text x="${lx+leafW/2}" y="${ly+48}" text-anchor="middle" font-size="18" font-weight="800" fill="${leafTone}" font-family="ui-monospace,Consolas,monospace">${esc(t.leaf_display||"")}</text>`;
+    svg+=`<text x="${lx+leafW/2}" y="${ly+67}" text-anchor="middle" font-size="11.5" fill="${cInk}">${esc(t.leaf_sub||"")}</text>`;
+    svg+=`</svg>`;
+    stage.innerHTML=svg;
+
+    stage.querySelectorAll(".expert-node-g").forEach(g=>{
+      g.onclick=()=>{
+        selIdx=Number(g.dataset.enidx);
+        renderTreeSvg(treeKey);
+      };
+    });
+
+    const nd=steps[selIdx]||steps[0];
+    const expTxt = nd.svd_hint
+      ? `本案文字語意維度（${nd.svd_hint}），此節點依門檻 ${nd.op} ${fmtTreeVal(nd.feature, nd.threshold)} 分流。`
+      : explainFactor({feature:nd.feature, effect: nd.go_left?-1:1});
+    detail.innerHTML=`
+      <div><b>節點 #${selIdx+1}｜${esc(nd.label)}</b>（本案值 <code style="color:var(--primary)">${esc(fmtTreeVal(nd.feature,nd.value))}</code> ${esc(nd.op)} 門檻 <code>${esc(fmtTreeVal(nd.feature,nd.threshold))}</code>）：${esc(expTxt)}</div>
+      ${nd.gain>0?`<span class="tnum" style="color:var(--mute);white-space:nowrap">Split Gain ${nd.gain}</span>`:""}`;
+  }
+
+  function renderCurveSvg(){
+    const pts=tr.clf_curve||[];
+    pill.textContent=`共 ${tr.num_trees?.clf||360} 棵分類樹（${tr.num_trees?.clf_iters||120} 輪 Softmax 累加）`;
+    if(!pts.length){ stage.innerHTML='<p class="note">暫無收斂曲線資料。</p>'; return; }
+    const dark=isDark();
+    const cCard=dark?"#151923":"#ffffff";
+    const cInk=dark?"#f1f5f9":"#0f172a";
+    const cMute=dark?"#94a3b8":"#64748b";
+    const cLine=dark?"#334155":"#cbd5e1";
+    const cPri=dark?"#60a5fa":"#1d4ed8";
+    const series=[
+      {key:"部分勝訴", col:dark?"#fbbf24":"#d97706"},
+      {key:"原告勝訴", col:dark?"#34d399":"#0f766e"},
+      {key:"原告敗訴", col:dark?"#fb7185":"#e11d48"}
+    ];
+    const W=760, H=205, ml=48, mr=76, mt=24, mb=32;
+    const cw=W-ml-mr, ch=H-mt-mb;
+    const maxIt=Math.max(pts[pts.length-1].iter, 2);
+    const xOf=it=>ml+((it-1)/(maxIt-1))*cw;
+    const yOf=p=>mt+ch-(p/100)*ch;
+    if(selIdx>=pts.length) selIdx=pts.length-1;
+
+    let svg=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:520px;max-height:220px">`;
+    [0,25,50,75,100].forEach(p=>{
+      const y=yOf(p);
+      svg+=`<line x1="${ml}" y1="${y}" x2="${W-mr}" y2="${y}" stroke="${cLine}" stroke-width="1" stroke-dasharray="${p===0?"":"3 3"}"/>`;
+      svg+=`<text x="${ml-8}" y="${y+4}" text-anchor="end" font-size="11.5" fill="${cMute}" font-family="ui-monospace,Consolas,monospace">${p}%</text>`;
+    });
+    series.forEach((s,idx)=>{
+      const lx=ml+10+idx*108;
+      svg+=`<rect x="${lx}" y="4" width="10" height="10" rx="2" fill="${s.col}"/>`;
+      svg+=`<text x="${lx+15}" y="13" font-size="12" fill="${cInk}">${s.key}</text>`;
+    });
+    const sx=xOf(pts[selIdx].iter);
+    svg+=`<line x1="${sx}" y1="${mt}" x2="${sx}" y2="${H-mb}" stroke="${cPri}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    series.forEach(s=>{
+      const d=pts.map((pt,i)=>`${i===0?"M":"L"}${xOf(pt.iter).toFixed(1)},${yOf(pt.probs[s.key]||0).toFixed(1)}`).join(" ");
+      svg+=`<path d="${d}" fill="none" stroke="${s.col}" stroke-width="2.5" stroke-linejoin="round"/>`;
+      const last=pts[pts.length-1];
+      svg+=`<text x="${xOf(last.iter)+8}" y="${yOf(last.probs[s.key]||0)+4}" font-size="12" font-weight="700" fill="${s.col}" font-family="ui-monospace,Consolas,monospace">${(last.probs[s.key]||0).toFixed(1)}%</text>`;
+    });
+    pts.forEach((pt,i)=>{
+      const px=xOf(pt.iter);
+      const isSel=i===selIdx;
+      series.forEach(s=>{
+        svg+=`<circle cx="${px}" cy="${yOf(pt.probs[s.key]||0)}" r="${isSel?5:3.3}" fill="${s.col}" stroke="${cCard}" stroke-width="1.5"/>`;
+      });
+      svg+=`<text x="${px}" y="${H-10}" text-anchor="middle" font-size="11.5" fill="${isSel?cPri:cMute}" font-weight="${isSel?"700":"400"}" font-family="ui-monospace,Consolas,monospace">#${pt.iter}</text>`;
+      svg+=`<rect style="cursor:pointer" data-epidx="${i}" x="${px-18}" y="${mt}" width="36" height="${ch}" fill="transparent"/>`;
+    });
+    svg+=`</svg>`;
+    stage.innerHTML=svg;
+    stage.querySelectorAll("[data-epidx]").forEach(el=>{
+      el.onclick=()=>{ selIdx=Number(el.dataset.epidx); renderCurveSvg(); };
+    });
+    const cur=pts[selIdx];
+    detail.innerHTML=`
+      <div><b>第 ${cur.iter} 輪投票（累計 ${cur.iter*3} 棵樹）：</b>點選曲線上任意輪次可觀察三分類勝訴機率如何隨樹群累加逐步收斂。</div>
+      <span class="tnum" style="font-weight:700;color:var(--ink)">勝 ${cur.probs["原告勝訴"]??0}% · 部分 ${cur.probs["部分勝訴"]??0}% · 敗 ${cur.probs["原告敗訴"]??0}%</span>`;
+  }
+
+  function drawActive(){
+    document.querySelectorAll("#expert-tab-group .expert-tab").forEach(b=>{
+      b.classList.toggle("active", b.dataset.etab===curTab);
+    });
+    if(curTab==="curve") renderCurveSvg();
+    else renderTreeSvg(curTab);
+  }
+
+  document.querySelectorAll("#expert-tab-group .expert-tab").forEach(btn=>{
+    btn.onclick=()=>{
+      curTab=btn.dataset.etab;
+      selIdx = curTab==="curve" ? Math.max(0,(tr.clf_curve?.length||1)-1) : 0;
+      drawActive();
+    };
+  });
+  window._refreshExpertTrace=drawActive;
+  drawActive();
+}
+
+function quickToggleAndRepredict(fieldId){
+  const el=$(fieldId);
+  if(!el) return;
+  el.checked=true;
+  el.dataset.manual="1";
+  delete el.dataset.autofilled;
+  if($("go")) $("go").click();
+}
+
+  // 相似判例清單（含共同點比對標籤）
   const casesHtml=(r.similar||[]).map((c,idx)=>`
     <div class="case-item">
       <div class="sim-badge"><strong>${pct(c.similarity)}%</strong><span>相似度</span></div>
@@ -1921,13 +2734,18 @@ function render(r,text){
           <span class="verdict-pill ${VCLS[c.verdict]||"part"}" style="padding:2px 9px;font-size:12px">${esc(c.verdict)}</span>
         </div>
         <div class="case-meta tnum">請求 $${fmt(c.claim_amount)} → 判准 <b style="color:var(--ink)">$${fmt(c.awarded_amount)}</b>｜原告過失 ${pct(c.plaintiff_fault)}%</div>
+        ${buildSimilarCommonTags(c, r.extracted||{})}
         <p class="case-summary">${esc(c.summary)}</p>
         <div class="case-actions">
           <button type="button" class="btn-outline" style="padding:4px 10px;font-size:12.5px" data-case-idx="${idx}">${SVG_ICONS.fileText}<span>檢視判決主文與重點</span></button>
-          <a class="btn-outline" style="padding:4px 10px;font-size:12.5px" href="${esc(c.judicial_url||"https://judgment.judicial.gov.tw/FJUD/default.aspx")}" target="_blank" rel="noopener">${SVG_ICONS.ext}<span>司法院原文</span></a>
+          <a class="btn-outline" style="padding:4px 10px;font-size:12.5px" href="${esc(safeExternalUrl(c.judicial_url))}" target="_blank" rel="noopener noreferrer">${SVG_ICONS.ext}<span>司法院原文</span></a>
         </div>
       </div>
     </div>`).join("");
+
+  const allocBarCard=buildAllocationBarCard(r);
+  const evidenceCard=buildEvidenceChecklistCard(r);
+  const expertPanelHtml=buildExpertTraceSection(r);
 
   const bgBits=[];
   if(r.extracted.plaintiff_education) bgBits.push(`學歷：${r.extracted.plaintiff_education}`);
@@ -1937,7 +2755,7 @@ function render(r,text){
   const bgNote=bgBits.length?`｜原告背景：${esc(bgBits.join("、"))}`:"";
 
   $("out").innerHTML=`
-    <!-- Hero：勝敗訴結果 + 4 大 KPI + ECharts 機率環形圖 -->
+    <!-- Hero：勝敗訴結果 + 4 大 KPI + ECharts 機率環形圖（100% 全寬） -->
     <div class="hero-grid">
       <section class="card" style="display:flex;flex-direction:column;justify-content:space-between">
         <div>
@@ -1956,7 +2774,7 @@ function render(r,text){
             <div class="kpi"><span>預估核定慰撫金</span><strong>$${fmt(r.predicted_consolation)}</strong></div>
           </div>
         </div>
-        <p class="note" style="margin-top:14px">系統辨識傷勢：${esc(r.extracted.injury_level_name)}（${(r.extracted.injury_terms||[]).join("、")||"無特定詞"}）｜請求總額：$${fmt(r.extracted.claim_amount)} 元${bgNote}</p>
+        <p class="note" style="margin-top:14px">系統辨識傷勢：${esc(r.extracted.injury_level_name)}（${esc((r.extracted.injury_terms||[]).join("、")||"無特定詞")}）｜請求總額：$${fmt(r.extracted.claim_amount)} 元${bgNote}</p>
       </section>
 
       <section class="card">
@@ -1968,6 +2786,10 @@ function render(r,text){
       </section>
     </div>
 
+    ${allocBarCard}
+
+    ${evidenceCard}
+
     ${extraCalcCard}
 
     <!-- 兩欄分析圖表：慰撫金行情 + SHAP 貢獻度 -->
@@ -1975,8 +2797,6 @@ function render(r,text){
       ${bmCard}
       ${shapCard}
     </div>
-
-    ${hintsCard}
 
     <!-- AI 智慧判決分析 -->
     <section class="card">
@@ -2019,10 +2839,14 @@ function render(r,text){
       <div class="case-list">${casesHtml}</div>
     </section>
 
+    ${expertPanelHtml}
+
     <div class="result-bottom-bar">
       <button type="button" class="btn-outline" id="btn-back-bottom">${SVG_ICONS.arrowLeft}<span>返回修改案件欄位</span></button>
       <span class="note tnum" style="margin:0">預測與檢索耗時 ${(r.elapsed_ms/1000).toFixed(2)} 秒 ｜ 模型測試集準確率：LightGBM ${((r.metrics?.lgbm_accuracy||0)*100).toFixed(1)}% vs. HAN ${((r.metrics?.han_baseline_accuracy||0)*100).toFixed(1)}%</span>
-    </div>`;
+    </div>
+
+    ${hintsDrawerHtml}`;
 
   // 綁定結果頁互動事件
   $("btn-back-bottom").onclick=()=>switchView("input");
@@ -2075,12 +2899,46 @@ function render(r,text){
   document.querySelectorAll("[data-case-idx]").forEach(btn=>{
     btn.onclick=()=>openCaseModal(lastResponse.similar[Number(btn.dataset.caseIdx)]);
   });
+  mountAllocationBar(r);
+  document.querySelectorAll("[data-ev-idx]").forEach(btn=>{
+    btn.onclick=()=>{
+      const ex=lastResponse?.extracted||{};
+      const items=[];
+      if(!ex.claims_contributory) items.push({kind:"toggle",field:"claims_contributory"});
+      if(!ex.has_criminal && (ex.injury_level||0)>=1) items.push({kind:"toggle",field:"has_criminal"});
+      if(!ex.has_appraisal) items.push({kind:"toggle",field:"has_appraisal"});
+      if((ex.claim_vehicle||0)>0 && !(lastResponse?.depreciation&&lastResponse.depreciation.applied)) items.push({kind:"jump",target:"vehicle_age_years",expand:"adv-money"});
+      if(!(lastResponse?.insurance_deduction||0) && (ex.injury_level||0)>=1) items.push({kind:"jump",target:"insurance_deduction",expand:"adv-money"});
+      const m=items[Number(btn.dataset.evIdx)];
+      if(!m) return;
+      if(m.kind==="toggle") quickToggleAndRepredict(m.field);
+      else jumpToField(m.target, m.expand);
+    };
+  });
+  mountExpertTrace(r);
   document.querySelectorAll("[data-hint-idx]").forEach(btn=>{
     btn.onclick=()=>{
       const h=(lastResponse.missing_hints||[])[Number(btn.dataset.hintIdx)];
-      if(h) jumpToField(h.target_id,h.expand_id);
+      if(h){
+        $("hints-drawer")?.classList.remove("open");
+        jumpToField(h.target_id,h.expand_id);
+      }
     };
   });
+  const setDrawerOpen=(open)=>{
+    const dr=$("hints-drawer"), tg=$("btn-toggle-hints");
+    if(!dr) return;
+    dr.classList.toggle("open", Boolean(open));
+    if(tg) tg.setAttribute("aria-expanded", String(Boolean(open)));
+  };
+  if($("btn-toggle-hints")){
+    $("btn-toggle-hints").onclick=()=>{
+      setDrawerOpen(!$("hints-drawer")?.classList.contains("open"));
+    };
+  }
+  if($("btn-close-hints")){
+    $("btn-close-hints").onclick=()=>setDrawerOpen(false);
+  }
 }
 
 function setLlmDone(msg){

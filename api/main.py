@@ -13,18 +13,22 @@
 """
 from __future__ import annotations
 
+import hmac
 import io
 import json
+import logging
+import os
 import sys
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
@@ -44,7 +48,39 @@ from parsing.extract_rules import INJURY_LEVEL_NAMES, extract_features  # noqa: 
 from retrieval.index import CaseRetriever, format_case_id  # noqa: E402
 
 app = FastAPI(title="台灣民事車禍判決預測與可解釋案例分析系統")
+logger = logging.getLogger("traffic_verdict.api")
 WEB_DIR = config.ROOT / "web"
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
+MAX_PDF_PAGES = 100
+MAX_EXTRACTED_CHARS = 100_000
+_ALLOWED_JS_ASSETS = frozenset({"engine"})
+_ALLOWED_JSON_ASSETS = frozenset({"model_bundle", "cases_bundle"})
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+_CSP_HEADER = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self' https://generativelanguage.googleapis.com; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Content-Security-Policy", _CSP_HEADER)
+    return response
 
 _predictor: VerdictPredictor | None = None
 _retriever: CaseRetriever | None = None
@@ -96,19 +132,19 @@ def get_retriever() -> CaseRetriever:
 
 
 class DepreciationRequest(BaseModel):
-    vehicle_type: str = Field(default="car", description="car | motorcycle | commercial_car | truck")
+    vehicle_type: str = Field(default="car", max_length=32, description="car | motorcycle | commercial_car | truck")
     vehicle_age_years: float = Field(default=0.0, ge=0.0, le=50.0)
-    parts_cost: int = Field(default=0, ge=0)
-    labor_cost: int = Field(default=0, ge=0)
-    method: str = Field(default="declining_balance", description="declining_balance | straight_line")
+    parts_cost: int = Field(default=0, ge=0, le=1_000_000_000)
+    labor_cost: int = Field(default=0, ge=0, le=1_000_000_000)
+    method: str = Field(default="declining_balance", max_length=32, description="declining_balance | straight_line")
 
 
 class PredictRequest(BaseModel):
-    text: str = Field(..., description="使用者輸入的車禍案件事實描述")
+    text: str = Field(..., max_length=20_000, description="使用者輸入的車禍案件事實描述")
     # 結構化傷勢與請求明細（可選填；未填時自動由 text 規則擷取）
     injury_level: int | None = Field(default=None, ge=0, le=4, description="0=無傷,1=輕傷,2=骨折中傷,3=重傷,4=死亡")
     injury_terms: list[str] | str | None = None
-    hospital_days: int | None = Field(default=None, ge=0)
+    hospital_days: int | None = Field(default=None, ge=0, le=3650)
     surgery: bool | None = None
     disability: bool | None = None
     has_criminal: bool | None = None
@@ -119,31 +155,42 @@ class PredictRequest(BaseModel):
     v_speeding: bool | None = None
     v_no_yield: bool | None = None
     # 基本與擴充請求金額欄位
-    claim_medical: int | None = Field(default=None, ge=0)
-    claim_future_medical: int | None = Field(default=None, ge=0)
-    claim_care: int | None = Field(default=None, ge=0)
-    claim_transport: int | None = Field(default=None, ge=0)
-    claim_work_loss: int | None = Field(default=None, ge=0)
-    claim_labor_loss: int | None = Field(default=None, ge=0)
-    claim_vehicle: int | None = Field(default=None, ge=0)
-    claim_funeral: int | None = Field(default=None, ge=0)
-    claim_support: int | None = Field(default=None, ge=0)
-    claim_consolation: int | None = Field(default=None, ge=0)
-    claim_amount: int | None = Field(default=None, ge=0)
-    insurance_deduction: int | None = Field(default=None, ge=0, description="已領強制險／任意險理賠扣除額")
+    claim_medical: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_future_medical: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_care: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_transport: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_work_loss: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_labor_loss: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_vehicle: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_funeral: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_support: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_consolation: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_amount: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    insurance_deduction: int | None = Field(default=None, ge=0, le=1_000_000_000, description="已領強制險／任意險理賠扣除額")
     # 車輛修復折舊試算欄位
-    vehicle_type: str | None = Field(default=None, description="car | motorcycle | commercial_car | truck")
+    vehicle_type: str | None = Field(default=None, max_length=32, description="car | motorcycle | commercial_car | truck")
     vehicle_age_years: float | None = Field(default=None, ge=0.0, le=50.0)
-    depreciation_method: str | None = Field(default="declining_balance")
-    claim_vehicle_parts: int | None = Field(default=None, ge=0)
-    claim_vehicle_labor: int | None = Field(default=None, ge=0)
+    depreciation_method: str | None = Field(default="declining_balance", max_length=32)
+    claim_vehicle_parts: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    claim_vehicle_labor: int | None = Field(default=None, ge=0, le=1_000_000_000)
     # 當事人學經歷與休養情形（對齊 parsing/extract_rules.py 新欄位）
-    plaintiff_education: str | None = None
-    plaintiff_occupation: str | None = None
-    plaintiff_monthly_income: int | None = Field(default=None, ge=0)
-    plaintiff_rest_months: float | None = Field(default=None, ge=0.0)
+    plaintiff_education: str | None = Field(default=None, max_length=64)
+    plaintiff_occupation: str | None = Field(default=None, max_length=64)
+    plaintiff_monthly_income: int | None = Field(default=None, ge=0, le=100_000_000)
+    plaintiff_rest_months: float | None = Field(default=None, ge=0.0, le=240.0)
     plaintiff_labor_loss_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
     sync_llm: bool = Field(default=False, description="是否於 /api/predict 同步等待 Gemma 生成（預設前端改用串流端點）")
+
+    @field_validator("injury_terms")
+    @classmethod
+    def _cap_injury_terms(cls, v):
+        if v is None:
+            return v
+        if isinstance(v, str):
+            return v[:300]
+        if isinstance(v, list):
+            return [str(item)[:60] for item in v[:30]]
+        return v
 
 
 class Factor(BaseModel):
@@ -192,6 +239,7 @@ class PredictResponse(BaseModel):
     factors: list[Factor]
     sentence_scores: list[SentenceWeight]
     similar: list[SimilarCase]
+    decision_trace: dict | None = None
     metrics: dict
     elapsed_ms: int
     source: str
@@ -210,16 +258,32 @@ def _decode_text_bytes(raw: bytes) -> str:
 
 def _extract_docx_bytes(raw: bytes) -> str:
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
-        xml_bytes = zf.read("word/document.xml")
+        try:
+            info = zf.getinfo("word/document.xml")
+        except KeyError as exc:
+            raise ValueError("缺少 word/document.xml") from exc
+        if info.file_size > MAX_DOCX_XML_BYTES:
+            raise ValueError("文件解壓縮後內容過大，已拒絕解析。")
+        with zf.open(info, "r") as stream:
+            xml_bytes = stream.read(MAX_DOCX_XML_BYTES + 1)
+        if len(xml_bytes) > MAX_DOCX_XML_BYTES:
+            raise ValueError("文件解壓縮後內容過大，已拒絕解析。")
+    upper_head = xml_bytes[:4096].upper()
+    if b"<!DOCTYPE" in upper_head or b"<!ENTITY" in upper_head:
+        raise ValueError("偵測到不安全的 XML 實體宣告，已拒絕解析。")
     root = ET.fromstring(xml_bytes)
     ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
     paras = []
+    total_chars = 0
     for p in root.findall(".//w:p", ns):
         texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
         line = "".join(texts).strip()
         if line:
             paras.append(line)
-    return "\n".join(paras)
+            total_chars += len(line)
+            if total_chars >= MAX_EXTRACTED_CHARS:
+                break
+    return "\n".join(paras)[:MAX_EXTRACTED_CHARS]
 
 
 def _extract_pdf_bytes(raw: bytes) -> str:
@@ -228,8 +292,16 @@ def _extract_pdf_bytes(raw: bytes) -> str:
     except ImportError as exc:
         raise HTTPException(status_code=400, detail="伺服器尚未安裝 pypdf，暫時無法解析 PDF 檔。") from exc
     reader = PdfReader(io.BytesIO(raw))
-    pages = [(page.extract_text() or "").strip() for page in reader.pages]
-    return "\n".join(p for p in pages if p)
+    pages = []
+    total_chars = 0
+    for page in reader.pages[:MAX_PDF_PAGES]:
+        txt = (page.extract_text() or "").strip()
+        if txt:
+            pages.append(txt)
+            total_chars += len(txt)
+            if total_chars >= MAX_EXTRACTED_CHARS:
+                break
+    return "\n".join(pages)[:MAX_EXTRACTED_CHARS]
 
 
 def _overrides_from_req(req: PredictRequest) -> dict[str, Any]:
@@ -320,7 +392,7 @@ def _rule_summary(ml: dict, depreciation: dict | None = None, ins_deduct: int = 
 
 
 class ExtractRequest(BaseModel):
-    text: str = Field(default="", description="使用者輸入之案情文字")
+    text: str = Field(default="", max_length=20_000, description="使用者輸入之案情文字")
 
 
 def _extract_form_fields(text: str) -> dict[str, Any]:
@@ -426,34 +498,43 @@ def extract_from_text(req: ExtractRequest):
 @app.post("/api/upload-text")
 async def upload_text(file: UploadFile = File(...)):
     """上傳案情文字檔（.txt / .docx / .pdf / .md），回傳純文字與自動擷取之結構化欄位供前端預填。"""
-    filename = file.filename or "case.txt"
-    suffix = Path(filename).suffix.lower()
-    raw = await file.read()
-    if len(raw) > 10 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="檔案過大，請上傳 10 MB 以下之文字或文件檔。")
+    raw_name = file.filename or "case.txt"
+    safe_name = Path(raw_name.replace("\\", "/")).name[:120] or "case.txt"
+    suffix = Path(safe_name).suffix.lower()
+    chunks = bytearray()
+    while True:
+        chunk = await file.read(65536)
+        if not chunk:
+            break
+        chunks.extend(chunk)
+        if len(chunks) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="檔案過大，請上傳 10 MB 以下之文字或文件檔。")
+    raw = bytes(chunks)
 
     if suffix in (".txt", ".md", ".csv", ""):
-        text = _decode_text_bytes(raw)
+        text = _decode_text_bytes(raw)[:MAX_EXTRACTED_CHARS]
     elif suffix == ".docx":
         try:
             text = _extract_docx_bytes(raw)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Word (.docx) 檔案解析失敗：{exc}") from exc
+            logger.warning("DOCX 解析失敗 (%s): %s", safe_name, type(exc).__name__)
+            raise HTTPException(status_code=400, detail="Word (.docx) 檔案格式異常或無法解析，請確認檔案未損毀。") from exc
     elif suffix == ".pdf":
         try:
             text = _extract_pdf_bytes(raw)
         except HTTPException:
             raise
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"PDF 檔案解析失敗：{exc}") from exc
+            logger.warning("PDF 解析失敗 (%s): %s", safe_name, type(exc).__name__)
+            raise HTTPException(status_code=400, detail="PDF 檔案格式異常或無法解析，請確認檔案未加密或損毀。") from exc
     else:
-        raise HTTPException(status_code=400, detail=f"不支援的檔案格式（{suffix}），請上傳 .txt、.docx 或 .pdf。")
+        raise HTTPException(status_code=400, detail="不支援的檔案格式，請上傳 .txt、.docx 或 .pdf。")
 
     text = text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="檔案中未讀取到任何文字內容。")
 
-    return {"filename": filename, "text": text, "extracted": _extract_form_fields(text)}
+    return {"filename": safe_name, "text": text, "extracted": _extract_form_fields(text)}
 
 
 @app.post("/api/depreciation")
@@ -492,7 +573,8 @@ def predict(req: PredictRequest):
             )
             source = "ml+llm"
         except Exception as e:
-            error = f"Gemma 語言模型呼叫失敗（{type(e).__name__}: {e}），已顯示訓練模型結構化分析結果。"
+            logger.warning("同步呼叫語言模型失敗: %s", type(e).__name__)
+            error = "語言模型暫時無法連線，已顯示訓練模型結構化分析結果。"
 
     st = pred["structured"]
     extracted_view = {
@@ -504,6 +586,17 @@ def predict(req: PredictRequest):
         "disability": bool(st.get("disability")),
         "has_criminal": bool(st.get("has_criminal")),
         "has_appraisal": bool(st.get("has_appraisal")),
+        "claims_contributory": bool(st.get("claims_contributory")),
+        "v_red_light": bool(st.get("v_red_light")),
+        "v_drunk": bool(st.get("v_drunk")),
+        "v_no_yield": bool(st.get("v_no_yield")),
+        "v_speeding": bool(st.get("v_speeding")),
+        "defendant_absent": bool(st.get("defendant_absent")),
+        "settled_or_no_fault": bool(st.get("settled_or_no_fault")),
+        "veh_motorcycle": bool(st.get("veh_motorcycle")),
+        "veh_car": bool(st.get("veh_car")),
+        "veh_truck": bool(st.get("veh_truck")),
+        "pedestrian": bool(st.get("pedestrian")),
         "claim_amount": int(st.get("claim_amount") or 0),
         "claim_medical": int(st.get("claim_medical") or 0),
         "claim_future_medical": int(st.get("claim_future_medical") or 0),
@@ -561,6 +654,7 @@ def predict(req: PredictRequest):
         factors=[Factor(**f) for f in pred["factors"]],
         sentence_scores=[SentenceWeight(sentence=s["sentence"], score=s["score"]) for s in pred["sentence_scores"]],
         similar=[SimilarCase(**c) for c in sim_list],
+        decision_trace=pred.get("decision_trace"),
         metrics=pred["metrics"],
         elapsed_ms=ms,
         source=source,
@@ -588,7 +682,8 @@ def explain_stream(req: PredictRequest):
                 yield f"data: {json.dumps({'delta': piece}, ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
         except Exception as e:
-            err_msg = f"語言模型（{config.LLM_MODEL}）連線失敗：{type(e).__name__}: {e}"
+            logger.warning("串流呼叫語言模型失敗: %s", type(e).__name__)
+            err_msg = f"語言模型（{config.LLM_MODEL}）目前無法連線，已顯示結構化分析摘要。"
             yield f"data: {json.dumps({'error': err_msg}, ensure_ascii=False)}\n\n"
             yield "data: [DONE]\n\n"
 
@@ -598,13 +693,15 @@ def explain_stream(req: PredictRequest):
 @app.get("/api/case/{jid:path}")
 def get_case_detail(jid: str):
     """查詢單筆歷史真實判決之主文原文、案情事實摘要、法院判斷重點與司法院直達連結。"""
+    if not jid or len(jid) > 120 or any(ord(ch) < 32 for ch in jid):
+        raise HTTPException(status_code=400, detail="無效的案件識別碼格式")
     row = get_case_store().get(jid)
     if row is None:
         # 若環境無完整 cases.parquet，退回從檢索索引查詢精簡欄位
         r_cases = get_retriever().cases
         matched = r_cases[r_cases["jid"] == jid]
         if matched.empty:
-            raise HTTPException(status_code=404, detail=f"查無案號 {jid} 之歷史判決資料")
+            raise HTTPException(status_code=404, detail="查無此案號之歷史判決資料")
         row = matched.iloc[0].to_dict()
 
     lv = int(row.get("injury_level") or 0)
@@ -635,8 +732,17 @@ def get_case_detail(jid: str):
 
 
 @app.post("/api/reload")
-def reload_models():
-    """熱更新：當匯入新判決並重訓模型與索引後，不需重啟伺服器即可重新載入。"""
+def reload_models(request: Request):
+    """熱更新：僅限本機或持有管理金鑰（ADMIN_RELOAD_TOKEN）之請求觸發。"""
+    admin_token = os.getenv("ADMIN_RELOAD_TOKEN", "").strip()
+    client_host = request.client.host if request.client else ""
+    if admin_token:
+        supplied = request.headers.get("X-Admin-Token", "").strip()
+        if not supplied or not hmac.compare_digest(supplied, admin_token):
+            raise HTTPException(status_code=403, detail="未經授權的熱更新請求")
+    elif client_host not in _LOCAL_HOSTS:
+        raise HTTPException(status_code=403, detail="熱更新端點僅限本機管理存取")
+
     global _predictor, _retriever, _benchmarks, _case_store
     _predictor = VerdictPredictor()
     _retriever = CaseRetriever()
@@ -653,11 +759,14 @@ def reload_models():
 def status():
     p = get_predictor()
     r = get_retriever()
+    parsed = urlparse(config.LLM_URL or "")
+    llm_mode = "local" if (parsed.hostname in _LOCAL_HOSTS) else "remote"
     return {
         "model_ready": True,
         "indexed_cases": len(r.cases),
         "metrics": p.metrics,
-        "llm_url": config.LLM_URL,
+        "llm_configured": bool(config.LLM_URL),
+        "llm_mode": llm_mode,
         "llm_model": config.LLM_MODEL,
     }
 
@@ -667,11 +776,21 @@ def index():
     return FileResponse(WEB_DIR / "index.html")
 
 
+def _safe_web_asset(name: str, ext: str, allowed: frozenset[str]) -> Path:
+    if name not in allowed:
+        raise HTTPException(status_code=404, detail="找不到請求的靜態資源")
+    target = (WEB_DIR / f"{name}.{ext}").resolve()
+    web_root = WEB_DIR.resolve()
+    if not target.is_relative_to(web_root) or not target.is_file():
+        raise HTTPException(status_code=404, detail="找不到請求的靜態資源")
+    return target
+
+
 @app.get("/{asset_name}.js")
 def serve_js(asset_name: str):
-    return FileResponse(WEB_DIR / f"{asset_name}.js", media_type="application/javascript")
+    return FileResponse(_safe_web_asset(asset_name, "js", _ALLOWED_JS_ASSETS), media_type="application/javascript")
 
 
 @app.get("/{asset_name}.json")
 def serve_json(asset_name: str):
-    return FileResponse(WEB_DIR / f"{asset_name}.json", media_type="application/json")
+    return FileResponse(_safe_web_asset(asset_name, "json", _ALLOWED_JSON_ASSETS), media_type="application/json")

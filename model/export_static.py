@@ -10,9 +10,7 @@
 """
 from __future__ import annotations
 
-import base64
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -54,7 +52,7 @@ def _dump_booster(model) -> list:
     return [_compact_tree(t["tree_structure"]) for t in info]
 
 
-def export_all(cloud_key: str = "") -> None:
+def export_all() -> None:
     bundle = joblib.load(config.ARTIFACT_DIR / "predictor.joblib")
     idx_data = joblib.load(INDEX_PATH)
 
@@ -81,14 +79,6 @@ def export_all(cloud_key: str = "") -> None:
             word_scores[w] = round(score, 4)
 
     model_path = WEB_DIR / "model_bundle.json"
-    prev_b64 = ""
-    if model_path.exists():
-        try:
-            prev_b64 = json.loads(model_path.read_text(encoding="utf-8")).get("cloud_key_b64", "")
-        except Exception:
-            pass
-    raw_key = (cloud_key or os.getenv("GEMINI_API_KEY", "")).strip()
-    key_b64 = base64.b64encode(raw_key.encode("utf-8")).decode("ascii") if raw_key else prev_b64
 
     benchmarks = compute_consolation_benchmarks()
 
@@ -127,7 +117,6 @@ def export_all(cloud_key: str = "") -> None:
         "fault_trees": _dump_booster(reg_fault),
         "consol_trees": _dump_booster(reg_consol),
         "word_scores": word_scores,
-        "cloud_key_b64": key_b64,
     }
 
     model_path.write_text(json.dumps(model_json, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
