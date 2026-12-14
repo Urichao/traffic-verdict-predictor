@@ -236,8 +236,8 @@ def clean_traffic_csv(
             "plaintiff_fault": p_fault,
             "awarded_consolation": consol,
             "main_text": sec.main,
-            "facts_text": facts[:6000],
-            "court_text": sec.court[:6000],
+            "facts_text": facts[:25000],
+            "court_text": sec.court[:25000],
         })
 
     clean_df = pd.DataFrame(cleaned_rows)
