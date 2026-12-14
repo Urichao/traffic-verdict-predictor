@@ -458,6 +458,6 @@ def extract_case(doc: dict) -> dict[str, Any]:
         "plaintiff_fault": extract_plaintiff_fault(sec.court),
         "awarded_consolation": extract_awarded_consolation(sec.court),
         "main_text": sec.main,
-        "facts_text": facts[:6000],
-        "court_text": sec.court[:6000],
+        "facts_text": facts[:25000],
+        "court_text": sec.court[:25000],
     }
