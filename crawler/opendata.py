@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -25,7 +26,6 @@ import urllib3
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
 
-urllib3.disable_warnings()  # 平台憑證鏈不完整，requests 預設驗證會失敗
 LIST_URL = f"{config.OPENDATA_BASE}/data/api/rest/categories/051/resources"
 FILE_URL = f"{config.OPENDATA_BASE}/api/FilesetLists/{{fid}}/file"
 MONTH_RE = re.compile(r"^(\d{6})裁判書")
@@ -41,7 +41,11 @@ class MonthFile:
 
 def session() -> requests.Session:
     s = requests.Session()
-    s.verify = False
+    ssl_verify = os.getenv("JUDICIAL_SSL_VERIFY", "1").strip() != "0"
+    s.verify = ssl_verify
+    if not ssl_verify:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        print("[WARN] 已依環境變數 JUDICIAL_SSL_VERIFY=0 關閉 TLS 憑證驗證，僅建議於司法院憑證鏈異常時暫時啟用。")
     s.headers["User-Agent"] = "Mozilla/5.0 (capstone research crawler)"
     if config.JUDICIAL_TOKEN:
         tok = config.JUDICIAL_TOKEN.strip()

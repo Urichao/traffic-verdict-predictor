@@ -73,7 +73,7 @@ def process_archive(archive: Path, delete_archive: bool = False) -> Path:
         return out_path
     tmp = Path(tempfile.mkdtemp(prefix="jud_", dir=config.RAW_DIR))
     try:
-        cmd = [config.SEVEN_ZIP, "x", str(archive), f"-o{tmp}", "-y", "-r", "*V,*.json"]
+        cmd = [config.SEVEN_ZIP, "x", f"-o{tmp}", "-y", "-r", "--", str(archive.resolve()), "*V,*.json"]
         print("解壓中：", archive.name)
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
         seen, kept = filter_dir(tmp, out_path)

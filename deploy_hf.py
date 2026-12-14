@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -41,9 +42,35 @@ pinned: false
 """
 
 
-def deploy(token: str, space_name: str, private: bool = False, gemini_key: str = "") -> str:
-    print("[1/3] 正在匯出最新訓練模型與 12,174 筆真實判決檢索包...")
-    export_all(cloud_key=gemini_key)
+_HF_SECRET_PATTERNS = (
+    ("Google AIza API Key", re.compile(rb"AIzaSy[0-9A-Za-z\-_]{25,}")),
+    ("Google Cloud AQ API Key", re.compile(rb"AQ\.[0-9A-Za-z\-_]{25,}")),
+    ("GitHub Token", re.compile(rb"(?:ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,})")),
+    ("Hugging Face Token", re.compile(rb"hf_[0-9A-Za-z]{25,}")),
+    ("Private Key Block", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+)
+
+
+def _assert_folder_clean(folder: Path) -> None:
+    findings: list[str] = []
+    for p in folder.rglob("*"):
+        if not p.is_file():
+            continue
+        raw = p.read_bytes()
+        for label, pat in _HF_SECRET_PATTERNS:
+            if pat.search(raw):
+                findings.append(f"{p.name} ({label})")
+        if p.name == "model_bundle.json" and b"cloud_key_b64" in raw:
+            findings.append(f"{p.name} (residual cloud_key_b64 field)")
+    if findings:
+        raise RuntimeError(
+            "安全防護中止部署至 Hugging Face！偵測到疑似外洩金鑰：\n  - " + "\n  - ".join(findings)
+        )
+
+
+def deploy(token: str, space_name: str, private: bool = True) -> str:
+    print("[1/3] 正在匯出最新訓練模型與 12,174 筆真實判決檢索包（不含任何 API 金鑰）...")
+    export_all()
 
     api = HfApi(token=token)
     user_info = api.whoami()
@@ -67,6 +94,7 @@ def deploy(token: str, space_name: str, private: bool = False, gemini_key: str =
             if src.exists():
                 shutil.copy2(src, tmp_path / fname)
 
+        _assert_folder_clean(tmp_path)
         print(f"[3/3] 正在上傳網站與 12,174 筆判決推論引擎至 {repo_id} ...")
         api.upload_folder(
             folder_path=str(tmp_path),
@@ -88,21 +116,17 @@ def deploy(token: str, space_name: str, private: bool = False, gemini_key: str =
 def main() -> int:
     ap = argparse.ArgumentParser(description="一鍵部署至 Hugging Face Static Spaces (免費免 PRO)")
     ap.add_argument("--token", default=os.getenv("HF_TOKEN", ""), help="Hugging Face Write Access Token (hf_...)")
-    ap.add_argument("--gemini-key", default=os.getenv("GEMINI_API_KEY", ""), help="Google AI Studio 免費 Gemma API Key (AIza...)")
     ap.add_argument("--space-name", default="traffic-verdict-predictor", help="Space 名稱（預設：traffic-verdict-predictor）")
-    ap.add_argument("--private", action="store_true", help="是否設為私人 Space（預設為公開）")
+    ap.add_argument("--public", action="store_true", help="明確設為公開 Space（預設為私人以確保安全）")
     args, unknown = ap.parse_known_args()
 
     token = (args.token or "").strip()
-    gemini_key = (args.gemini_key or "").strip()
 
-    # 自動辨識未帶參數名稱或多餘空白的 hf_... 與 AIza... 金鑰
+    # 自動辨識未帶參數名稱或多餘空白的 hf_... 金鑰
     for item in unknown:
         s = item.strip()
         if s.startswith("hf_") and not token:
             token = s
-        elif s.startswith("AIza") and not gemini_key:
-            gemini_key = s
 
     if not token:
         token = input("請貼上 Hugging Face Write Token (hf_...)：").strip()
@@ -118,7 +142,7 @@ def main() -> int:
         if "HF_TOKEN=" not in env_text:
             env_path.write_text(env_text.rstrip() + f"\nHF_TOKEN={token}\n", encoding="utf-8")
 
-    deploy(token=token, space_name=args.space_name, private=args.private, gemini_key=gemini_key)
+    deploy(token=token, space_name=args.space_name, private=(not args.public))
     return 0
 
 

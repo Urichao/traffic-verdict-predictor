@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from datetime import datetime
@@ -24,15 +25,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config  # noqa: E402
 from crawler.filters import is_civil_jid, is_first_instance, is_traffic_damage_judgment, parse_jid  # noqa: E402
 
-urllib3.disable_warnings()
-
 
 class JdgApi:
     def __init__(self, user: str = config.JUDICIAL_USER, password: str = config.JUDICIAL_PASSWORD):
         if not user or not password:
             raise ValueError("請在 .env 設定 JUDICIAL_USER / JUDICIAL_PASSWORD")
         self.s = requests.Session()
-        self.s.verify = False
+        ssl_verify = os.getenv("JUDICIAL_SSL_VERIFY", "1").strip() != "0"
+        self.s.verify = ssl_verify
+        if not ssl_verify:
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+            print("[WARN] 已依環境變數 JUDICIAL_SSL_VERIFY=0 關閉 TLS 憑證驗證，僅建議於司法院憑證鏈異常時暫時啟用。")
         self.user, self.password = user, password
         self.token = None
 

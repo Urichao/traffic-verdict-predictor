@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import config  # noqa: E402, F401
 
-SKIP_DIRS = {".venv", "__pycache__", ".pytest_cache", ".git", "raw", "interim", "results"}
+SKIP_DIRS = {".venv", "__pycache__", ".pytest_cache", ".git", "raw", "interim", "results", "sft", "簡報預覽圖"}
 SKIP_FILES = {
     ".env",
     "cases.parquet",
@@ -33,16 +34,44 @@ SKIP_FILES = {
     "team_tasks.html",
     "generate_weekly_ppt.py",
 }
-SKIP_SUFFIXES = {".pyc", ".pdf", ".pptx", ".docx"}
+SKIP_SUFFIXES = {".pyc", ".pdf", ".pptx", ".docx", ".xlsx", ".key", ".pem", ".p12", ".pfx", ".sqlite", ".db"}
+
+SECRET_PATTERNS = (
+    ("Google AIza API Key", re.compile(rb"AIzaSy[0-9A-Za-z\-_]{25,}")),
+    ("Google Cloud AQ API Key", re.compile(rb"AQ\.[0-9A-Za-z\-_]{25,}")),
+    ("GitHub Token", re.compile(rb"(?:ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,})")),
+    ("Hugging Face Token", re.compile(rb"hf_[0-9A-Za-z]{25,}")),
+    ("Private Key Block", re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+)
 
 
 def should_include(rel_path: Path) -> bool:
     for part in rel_path.parts:
         if part in SKIP_DIRS:
             return False
+    name_l = rel_path.name.lower()
+    if name_l.startswith(".env") and name_l != ".env.example":
+        return False
+    if name_l.startswith(("credentials", "secrets")) and rel_path.suffix.lower() in (".json", ".yaml", ".yml"):
+        return False
     if rel_path.name in SKIP_FILES or rel_path.suffix.lower() in SKIP_SUFFIXES:
         return False
     return True
+
+
+def assert_no_secrets(files: list[tuple[str, bytes]]) -> None:
+    """推送前強制秘密掃描：若偵測到任何 API Key、Token 或私鑰則立即中止上傳。"""
+    findings: list[str] = []
+    for rel_posix, raw in files:
+        for label, pat in SECRET_PATTERNS:
+            if pat.search(raw):
+                findings.append(f"{rel_posix} ({label})")
+        if rel_posix == "web/model_bundle.json" and b"cloud_key_b64" in raw:
+            findings.append(f"{rel_posix} (residual cloud_key_b64 field)")
+    if findings:
+        raise RuntimeError(
+            "安全防護中止推送！偵測到疑似外洩金鑰或敏感憑證：\n  - " + "\n  - ".join(findings)
+        )
 
 
 def git_blob_sha(data: bytes) -> str:
@@ -59,11 +88,11 @@ def collect_files() -> list[tuple[str, bytes]]:
         if not should_include(rel):
             continue
         raw = p.read_bytes()
-        # 上傳至公開 GitHub 時，自動移除 model_bundle.json 內的 cloud_key_b64，避免金鑰外洩
+        # 上傳至公開 GitHub 時，自動移除 model_bundle.json 內任何殘留金鑰欄位，避免金鑰外洩
         if rel.as_posix() == "web/model_bundle.json":
             try:
                 obj = json.loads(raw.decode("utf-8"))
-                obj["cloud_key_b64"] = ""
+                obj.pop("cloud_key_b64", None)
                 raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             except Exception:
                 pass
@@ -196,6 +225,7 @@ def push_to_github(
     changed_files = [
         (rel, raw) for rel, raw in all_files if remote_shas.get(rel) != git_blob_sha(raw)
     ]
+    assert_no_secrets(changed_files)
 
     if not changed_files:
         print("所有檔案與遠端分支完全一致，沒有需要提交的異動。")
