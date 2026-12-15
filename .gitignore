@@ -22,3 +22,17 @@ data/processed/cases.parquet
 data/sft/
 artifacts/case_index.joblib
 artifacts/llm_sft/
+
+# macOS
+.DS_Store
+
+# Generated QA reports
+data/quality/
+tests/acceptance/results/
+
+# Monthly datasets
+data/processed/cases_*.parquet
+
+# Python cache
+__pycache__/
+*.pyc
