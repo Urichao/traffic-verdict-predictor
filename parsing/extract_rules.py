@@ -253,6 +253,25 @@ def extract_deep_features(text: str) -> dict[str, Any]:
     return {key: next(iter(items)) if len(items) == 1 else None for key, items in values.items()}
 
 
+# 僅在明確敘述受傷的子句內辨識異體寫法。沿用專案既有分級。
+_INJURY_VARIANTS = re.compile(r"挫[（(]扭[）)]傷|蜘蛛網?膜下腔?出血|硬膜下血腫")
+
+
+def _injury_variants(text: str):
+    for clause in re.split(r"[。；;！？]", text):
+        for match in _INJURY_VARIANTS.finditer(clause):
+            prefix = clause[:match.start()]
+            subject = re.findall(r"原告|被告|訴外人|我方|對方", prefix)
+            if subject and subject[-1] in {"被告", "訴外人", "對方"}:
+                continue
+            if not re.search(r"(?:受有|診斷為|確診為)[^，,]{0,32}$", prefix):
+                continue
+            if re.search(r"未受|沒有|並無|並未|否認|排除|疑似|未見|非因|無法|假設|若有|未診斷|未確診|不曾|未曾|未有", prefix[-40:]):
+                continue
+            term = match.group()
+            yield (1 if term.startswith("挫") else 3), term
+
+
 def extract_features(facts: str) -> dict[str, Any]:
     t = facts or ""
     f: dict[str, Any] = {}
@@ -262,6 +281,9 @@ def extract_features(facts: str) -> dict[str, Any]:
         if found:
             hits += found
             level = max(level, lv)
+    for variant_level, term in _injury_variants(t):
+        level = max(level, variant_level)
+        hits.append(term)
     f["injury_level"] = level
     f["injury_terms"] = sorted(set(hits))
     m = re.search(r"住院(?:治療)?(?:共|計|達)?\s*([0-9０-９]+|[一二三四五六七八九十百]+)\s*(?:日|天)", t)
