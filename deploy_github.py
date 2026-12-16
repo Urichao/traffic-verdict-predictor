@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import config  # noqa: E402, F401
 
-SKIP_DIRS = {".venv", "__pycache__", ".pytest_cache", ".git", "raw", "interim", "results", "sft", "簡報預覽圖"}
+SKIP_DIRS = {".venv", "__pycache__", ".pytest_cache", ".git", "raw", "interim", "results", "sft", "quality", "簡報預覽圖"}
 SKIP_FILES = {
     ".env",
     "cases.parquet",
@@ -34,7 +34,7 @@ SKIP_FILES = {
     "team_tasks.html",
     "generate_weekly_ppt.py",
 }
-SKIP_SUFFIXES = {".pyc", ".pdf", ".pptx", ".docx", ".xlsx", ".key", ".pem", ".p12", ".pfx", ".sqlite", ".db"}
+SKIP_SUFFIXES = {".pyc", ".pdf", ".pptx", ".docx", ".xlsx", ".parquet", ".key", ".pem", ".p12", ".pfx", ".sqlite", ".db"}
 
 SECRET_PATTERNS = (
     ("Google AIza API Key", re.compile(rb"AIzaSy[0-9A-Za-z\-_]{25,}")),

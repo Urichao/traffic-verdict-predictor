@@ -3,90 +3,90 @@
     "random_state": 42,
     "test_size": 0.2,
     "train_outcomes": {
-      "部分勝訴": 15719,
-      "原告勝訴": 8976,
-      "原告敗訴": 1745
+      "部分勝訴": 15685,
+      "原告勝訴": 8973,
+      "原告敗訴": 1738
     },
     "test_outcomes": {
-      "部分勝訴": 3930,
-      "原告勝訴": 2245,
-      "原告敗訴": 436
+      "部分勝訴": 3921,
+      "原告勝訴": 2243,
+      "原告敗訴": 435
     }
   },
   "class_weight_exponent": 0.5,
   "class_weight_cv_macro_f1": {
-    "0.0": 0.6794,
-    "0.25": 0.7113,
-    "0.5": 0.7197,
-    "0.75": 0.7075,
-    "1.0": 0.6834
+    "0.0": 0.678,
+    "0.25": 0.7085,
+    "0.5": 0.7191,
+    "0.75": 0.7096,
+    "1.0": 0.6823
   },
   "before": {
-    "lgbm_accuracy": 0.8439,
-    "lgbm_macro_f1": 0.678,
-    "award_ratio_mae": 0.1888,
-    "fault_ratio_mae": 0.0365,
-    "consolation_mae": 146912.7,
+    "lgbm_accuracy": 0.8441,
+    "lgbm_macro_f1": 0.676,
+    "award_ratio_mae": 0.189,
+    "fault_ratio_mae": 0.0362,
+    "consolation_mae": 120134.19,
     "class_f1": {
-      "原告勝訴": 0.8377,
-      "部分勝訴": 0.8828,
-      "原告敗訴": 0.3136
+      "原告勝訴": 0.8393,
+      "部分勝訴": 0.8823,
+      "原告敗訴": 0.3063
     },
     "regression_test_cases": {
-      "award_ratio_mae": 5508,
-      "fault_ratio_mae": 5828,
-      "consolation_mae": 433
+      "award_ratio_mae": 5545,
+      "fault_ratio_mae": 5809,
+      "consolation_mae": 539
     }
   },
   "after": {
-    "lgbm_accuracy": 0.8348,
-    "lgbm_macro_f1": 0.7273,
-    "award_ratio_mae": 0.1874,
-    "fault_ratio_mae": 0.0366,
-    "consolation_mae": 142954.33,
+    "lgbm_accuracy": 0.8344,
+    "lgbm_macro_f1": 0.7237,
+    "award_ratio_mae": 0.1873,
+    "fault_ratio_mae": 0.0363,
+    "consolation_mae": 108214.66,
     "class_f1": {
-      "原告勝訴": 0.839,
-      "部分勝訴": 0.8768,
-      "原告敗訴": 0.466
+      "原告勝訴": 0.8421,
+      "部分勝訴": 0.8758,
+      "原告敗訴": 0.4533
     },
     "regression_test_cases": {
-      "award_ratio_mae": 5508,
-      "fault_ratio_mae": 5828,
-      "consolation_mae": 433
+      "award_ratio_mae": 5545,
+      "fault_ratio_mae": 5809,
+      "consolation_mae": 539
     }
   },
-  "without_class_weights_macro_f1": 0.6844,
-  "without_log_transform_consolation_mae": 150018.15,
+  "without_class_weights_macro_f1": 0.676,
+  "without_log_transform_consolation_mae": 115562.31,
   "new_feature_counts": {
     "train": {
       "plaintiff_education": 35,
-      "defendant_education": 31,
-      "plaintiff_occupation": 22,
-      "defendant_occupation": 23,
-      "plaintiff_monthly_income": 227,
-      "defendant_monthly_income": 19,
-      "plaintiff_rest_months": 16,
-      "plaintiff_labor_loss_ratio": 83,
-      "insurance_deduction": 469,
-      "claim_vehicle_parts": 7626,
-      "claim_vehicle_labor": 7208,
-      "vehicle_age_years": 1128,
-      "claim_vehicle_depreciated": 708
+      "defendant_education": 27,
+      "plaintiff_occupation": 24,
+      "defendant_occupation": 25,
+      "plaintiff_monthly_income": 206,
+      "defendant_monthly_income": 16,
+      "plaintiff_rest_months": 13,
+      "plaintiff_labor_loss_ratio": 80,
+      "insurance_deduction": 467,
+      "claim_vehicle_parts": 7582,
+      "claim_vehicle_labor": 7131,
+      "vehicle_age_years": 1123,
+      "claim_vehicle_depreciated": 709
     },
     "test": {
       "plaintiff_education": 9,
-      "defendant_education": 11,
-      "plaintiff_occupation": 7,
-      "defendant_occupation": 9,
-      "plaintiff_monthly_income": 44,
-      "defendant_monthly_income": 3,
-      "plaintiff_rest_months": 4,
-      "plaintiff_labor_loss_ratio": 22,
-      "insurance_deduction": 132,
-      "claim_vehicle_parts": 1864,
-      "claim_vehicle_labor": 1754,
-      "vehicle_age_years": 291,
-      "claim_vehicle_depreciated": 189
+      "defendant_education": 15,
+      "plaintiff_occupation": 5,
+      "defendant_occupation": 7,
+      "plaintiff_monthly_income": 64,
+      "defendant_monthly_income": 6,
+      "plaintiff_rest_months": 7,
+      "plaintiff_labor_loss_ratio": 25,
+      "insurance_deduction": 133,
+      "claim_vehicle_parts": 1906,
+      "claim_vehicle_labor": 1827,
+      "vehicle_age_years": 295,
+      "claim_vehicle_depreciated": 187
     }
   }
 }

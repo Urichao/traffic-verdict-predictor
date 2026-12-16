@@ -1,12 +1,12 @@
 {
-  "total_cases": 33051,
-  "train_cases": 26440,
-  "test_cases": 6611,
-  "lgbm_accuracy": 0.8348,
-  "lgbm_macro_f1": 0.7273,
-  "award_ratio_mae": 0.1874,
-  "fault_ratio_mae": 0.0366,
-  "consolation_mae": 142954.33,
-  "han_baseline_accuracy": 0.5942,
-  "han_baseline_macro_f1": 0.5309
+  "total_cases": 32995,
+  "train_cases": 26396,
+  "test_cases": 6599,
+  "lgbm_accuracy": 0.8344,
+  "lgbm_macro_f1": 0.7237,
+  "award_ratio_mae": 0.1873,
+  "fault_ratio_mae": 0.0363,
+  "consolation_mae": 108214.66,
+  "han_baseline_accuracy": 0.6008,
+  "han_baseline_macro_f1": 0.5376
 }
