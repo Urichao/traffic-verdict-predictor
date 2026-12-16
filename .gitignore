@@ -19,6 +19,11 @@ secrets*.json
 data/raw/
 data/interim/
 data/processed/cases.parquet
+data/processed/cases_*.parquet
+*.parquet
+data/quality/
 data/sft/
+tests/acceptance/results/
+.DS_Store
 artifacts/case_index.joblib
 artifacts/llm_sft/

@@ -253,6 +253,25 @@ def extract_deep_features(text: str) -> dict[str, Any]:
     return {key: next(iter(items)) if len(items) == 1 else None for key, items in values.items()}
 
 
+# 僅在明確敘述受傷的子句內辨識異體寫法，沿用專案既有分級。
+_INJURY_VARIANTS = re.compile(r"挫[（(]扭[）)]傷|蜘蛛網?膜下腔?出血|硬膜下血腫")
+
+
+def _injury_variants(text: str):
+    for clause in re.split(r"[。；;！？]", text):
+        for match in _INJURY_VARIANTS.finditer(clause):
+            prefix = clause[:match.start()]
+            subject = re.findall(r"原告|被告|訴外人|我方|對方", prefix)
+            if subject and subject[-1] in {"被告", "訴外人", "對方"}:
+                continue
+            if not re.search(r"(?:受有|診斷為|確診為)[^，,]{0,32}$", prefix):
+                continue
+            if re.search(r"未受|沒有|並無|並未|否認|排除|疑似|未見|非因|無法|假設|若有|未診斷|未確診|不曾|未曾|未有", prefix[-40:]):
+                continue
+            term = match.group()
+            yield (1 if term.startswith("挫") else 3), term
+
+
 def extract_features(facts: str) -> dict[str, Any]:
     t = facts or ""
     f: dict[str, Any] = {}
@@ -262,6 +281,9 @@ def extract_features(facts: str) -> dict[str, Any]:
         if found:
             hits += found
             level = max(level, lv)
+    for variant_level, term in _injury_variants(t):
+        level = max(level, variant_level)
+        hits.append(term)
     f["injury_level"] = level
     f["injury_terms"] = sorted(set(hits))
     m = re.search(r"住院(?:治療)?(?:共|計|達)?\s*([0-9０-９]+|[一二三四五六七八九十百]+)\s*(?:日|天)", t)
@@ -294,12 +316,15 @@ _PAY_RE = re.compile(rf"應(?:連帶|各|共同|不真正連帶)?給付(?:原告
                      rf"([{NUM_CHARS}]+)\s*元")
 
 
+MAX_SANE_CLAIM_AMOUNT = 100_000_000  # 台灣民事車禍單案求償上限防呆（1 億元，排除跨段黏字或工程大案誤抓）
+
+
 def extract_claim_amount(text: str) -> int | None:
-    """原告請求總額：優先取「聲明」附近（若有減縮／擴張取最後一次）。"""
+    """原告請求總額：優先取「聲明」附近（若有減縮／擴張取最後一次），並過濾超過 1 億元之異常錯抓值。"""
     cands = []
     for m in _PAY_RE.finditer(text or ""):
         v = cn2int(m.group(1))
-        if not v:
+        if not v or v > MAX_SANE_CLAIM_AMOUNT:
             continue
         ctx = text[max(0, m.start() - 40): m.start()]
         score = 2 if ("減縮" in ctx or "擴張" in ctx or "變更" in ctx) else 1 if "聲明" in ctx else 0
@@ -308,8 +333,11 @@ def extract_claim_amount(text: str) -> int | None:
         top = max(c[0] for c in cands)
         best = [c for c in cands if c[0] == top]
         return best[-1][2] if top == 2 else best[0][2]
-    m = re.search(rf"(?:共計|合計|總計|合計請求)\s*(?:新[臺台]幣)?\s*([{NUM_CHARS}]+)\s*元", text or "")
-    return cn2int(m.group(1)) if m else None
+    for m in re.finditer(rf"(?:共計|合計|總計|合計請求)\s*(?:新[臺台]幣)?\s*([{NUM_CHARS}]+)\s*元", text or ""):
+        v = cn2int(m.group(1))
+        if v and v <= MAX_SANE_CLAIM_AMOUNT:
+            return v
+    return None
 
 
 # ================================================================ 標籤（主文、法院判斷）
