@@ -107,6 +107,10 @@ def test_predict_with_depreciation_and_extra_fields():
         "plaintiff_monthly_income": 55000,
         "plaintiff_rest_months": 3.0,
     }
+    # 預先熱機載入模型與 3.3 萬筆判例索引，避免首次冷啟動反序列化 I/O 干擾推論耗時斷言
+    warmup = client.post("/api/predict", json=payload)
+    assert warmup.status_code == 200, warmup.text
+
     r = client.post("/api/predict", json=payload)
     assert r.status_code == 200, r.text
     data = r.json()
